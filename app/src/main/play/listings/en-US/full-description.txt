@@ -1,0 +1,12 @@
+Minigames is three classic games in one small app. Pick one from the menu and play a round in a minute or two.
+
+Slide Puzzle
+Slide the tiles into order using the single empty space. Fewer moves is a better score.
+
+Minesweeper
+Clear the board without touching a mine. Numbers show how many mines sit next to a square. Flag the ones you know about.
+
+Asteroids
+Fly your ship, shoot the rocks and don't hit them. Bigger rocks break into smaller, faster ones.
+
+The games work offline and need no account.

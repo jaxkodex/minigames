@@ -14,5 +14,8 @@ internal fun VersionCatalog.lib(alias: String): Provider<MinimalExternalModuleDe
 /** Shared by the app and every library so they can't drift apart. */
 internal object Sdk {
     const val COMPILE = 37
+
+    /** Compose 1.13 needs 37.1. Keep this in step with the app's compileSdk. */
+    const val COMPILE_MINOR = 1
     const val MIN = 32
 }
