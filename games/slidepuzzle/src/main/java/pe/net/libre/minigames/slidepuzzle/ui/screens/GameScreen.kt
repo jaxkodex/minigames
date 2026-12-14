@@ -30,6 +30,8 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.blur
+import pe.net.libre.minigames.core.ui.components.PauseOverlay
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
@@ -53,6 +55,10 @@ import pe.net.libre.minigames.core.ui.theme.InkSoft
 @Composable
 fun GameScreen(
     game: GameState,
+    paused: Boolean,
+    onPause: () -> Unit,
+    onResume: () -> Unit,
+    onQuit: () -> Unit,
     bests: Map<Int, BestScore>,
     selectedSide: Int,
     onSelectSide: (Int) -> Unit,
@@ -67,74 +73,85 @@ fun GameScreen(
     var boardCenter by remember { mutableStateOf(Offset.Unspecified) }
 
     Backdrop {
-        if (game.isWon) ConfettiBurst(boardCenter, Modifier.fillMaxSize())
-        BoxWithConstraints(Modifier.fillMaxSize().safeDrawingPadding()) {
-            val landscape = maxWidth > maxHeight
-            val board: @Composable (Modifier) -> Unit = { m ->
-                PuzzleBoard(
-                    game.board, onTap, onSwipe,
-                    m.onGloballyPositioned { boardCenter = it.boundsInRoot().center },
-                    celebrating = game.isWon,
-                )
-            }
-            val header: @Composable () -> Unit = {
-                Row(
-                    Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    GameIconButton(IconKind.Back, "Back to start", onBack)
-                    Text("$side×$side", color = Ink, fontSize = 20.sp, fontWeight = FontWeight.Black)
-                    GameIconButton(IconKind.Restart, "Restart this board", onRestart)
+        Box(Modifier.fillMaxSize().then(if (paused) Modifier.blur(4.dp) else Modifier)) {
+            if (game.isWon) ConfettiBurst(boardCenter, Modifier.fillMaxSize())
+            BoxWithConstraints(Modifier.fillMaxSize().safeDrawingPadding()) {
+                val landscape = maxWidth > maxHeight
+                val board: @Composable (Modifier) -> Unit = { m ->
+                    PuzzleBoard(
+                        game.board, onTap, onSwipe,
+                        m.onGloballyPositioned { boardCenter = it.boundsInRoot().center },
+                        celebrating = game.isWon,
+                    )
                 }
-            }
-            val stats: @Composable () -> Unit = {
-                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                    Stat("Moves", game.moves.toString(), Modifier.weight(1f))
-                    Stat("Time", formatTime(game.elapsedMillis), Modifier.weight(1f))
-                }
-            }
-            val hint: @Composable () -> Unit = {
-                Text(
-                    "TAP A TILE OR SWIPE THE BOARD",
-                    color = InkSoft, fontSize = 12.sp, fontWeight = FontWeight.ExtraBold,
-                    letterSpacing = 1.2.sp, textAlign = TextAlign.Center,
-                    modifier = Modifier.fillMaxWidth(),
-                )
-            }
-            val actions: @Composable () -> Unit = {
-                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                    GameButton("Restart", onRestart, Modifier.weight(1f), ButtonTone.Soft)
-                    GameButton("New game", { sheetOpen = true }, Modifier.weight(1f), ButtonTone.Soft)
-                }
-            }
-
-            if (landscape) {
-                Row(
-                    Modifier.fillMaxSize().padding(16.dp),
-                    horizontalArrangement = Arrangement.spacedBy(24.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    board(Modifier.fillMaxHeight())
-                    Column(
-                        Modifier.weight(1f).fillMaxHeight().verticalScroll(rememberScrollState()),
-                        verticalArrangement = Arrangement.spacedBy(14.dp, Alignment.CenterVertically),
+                val header: @Composable () -> Unit = {
+                    Row(
+                        Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically,
                     ) {
-                        header(); stats(); hint(); actions()
+                        GameIconButton(IconKind.Back, "Back to start", onBack)
+                        Text("$side×$side", color = Ink, fontSize = 20.sp, fontWeight = FontWeight.Black)
+                        GameIconButton(IconKind.Pause, "Pause", onPause)
                     }
                 }
-            } else {
-                Column(
-                    Modifier.fillMaxSize().padding(horizontal = 16.dp, vertical = 12.dp),
-                    verticalArrangement = Arrangement.spacedBy(14.dp),
-                ) {
-                    header()
-                    stats()
-                    board(Modifier.fillMaxWidth())
-                    hint()
-                    actions()
+                val stats: @Composable () -> Unit = {
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                        Stat("Moves", game.moves.toString(), Modifier.weight(1f))
+                        Stat("Time", formatTime(game.elapsedMillis), Modifier.weight(1f))
+                    }
+                }
+                val hint: @Composable () -> Unit = {
+                    Text(
+                        "TAP A TILE OR SWIPE THE BOARD",
+                        color = InkSoft, fontSize = 12.sp, fontWeight = FontWeight.ExtraBold,
+                        letterSpacing = 1.2.sp, textAlign = TextAlign.Center,
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                }
+                val actions: @Composable () -> Unit = {
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                        GameButton("Restart", onRestart, Modifier.weight(1f), ButtonTone.Soft)
+                        GameButton("New game", { sheetOpen = true }, Modifier.weight(1f), ButtonTone.Soft)
+                    }
+                }
+
+                if (landscape) {
+                    Row(
+                        Modifier.fillMaxSize().padding(16.dp),
+                        horizontalArrangement = Arrangement.spacedBy(24.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        board(Modifier.fillMaxHeight())
+                        Column(
+                            Modifier.weight(1f).fillMaxHeight().verticalScroll(rememberScrollState()),
+                            verticalArrangement = Arrangement.spacedBy(14.dp, Alignment.CenterVertically),
+                        ) {
+                            header(); stats(); hint(); actions()
+                        }
+                    }
+                } else {
+                    Column(
+                        Modifier.fillMaxSize().padding(horizontal = 16.dp, vertical = 12.dp),
+                        verticalArrangement = Arrangement.spacedBy(14.dp),
+                    ) {
+                        header()
+                        stats()
+                        board(Modifier.fillMaxWidth())
+                        hint()
+                        actions()
+                    }
                 }
             }
+        }
+        if (paused) {
+          PauseOverlay(
+              timeText = formatTime(game.elapsedMillis),
+              secondaryLabel = "Restart this board",
+              onResume = onResume,
+              onSecondary = onRestart,
+              onQuit = onQuit,
+          )
         }
     }
 

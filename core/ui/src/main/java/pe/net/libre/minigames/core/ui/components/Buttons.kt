@@ -97,7 +97,7 @@ fun GameButton(
     }
 }
 
-enum class IconKind { Back, Restart }
+enum class IconKind { Back, Restart, Pause }
 
 @Composable
 fun GameIconButton(
@@ -132,6 +132,12 @@ fun GameIconButton(
                         },
                         Ink, style = stroke,
                     )
+                    IconKind.Pause -> {
+                        val bar = Size(w * 0.22f, h * 0.7f)
+                        val r = androidx.compose.ui.geometry.CornerRadius(w * 0.06f)
+                        drawRoundRect(Ink, Offset(w * 0.2f, h * 0.15f), bar, r)
+                        drawRoundRect(Ink, Offset(w * 0.58f, h * 0.15f), bar, r)
+                    }
                     IconKind.Restart -> {
                         drawArc(
                             Ink, startAngle = -60f, sweepAngle = 300f, useCenter = false,

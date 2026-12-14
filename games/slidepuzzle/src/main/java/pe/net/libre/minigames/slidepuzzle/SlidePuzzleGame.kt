@@ -43,9 +43,13 @@ object SlidePuzzleGame : MiniGame {
             )
 
             Screen.GAME -> if (game != null) {
-                BackHandler(onBack = vm::leaveGame)
+                BackHandler(onBack = { if (vm.paused) vm.resume() else vm.leaveGame() })
                 GameScreen(
                     game = game,
+                    paused = vm.paused,
+                    onPause = vm::pause,
+                    onResume = vm::resume,
+                    onQuit = { vm.leaveGame(); host.exit() },
                     bests = vm.bests,
                     selectedSide = vm.selectedSide,
                     onSelectSide = vm::selectSide,

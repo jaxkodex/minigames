@@ -246,8 +246,8 @@ Each step ends with `./gradlew test assembleDebug` passing and the app running w
 
 Every game from here on is designed before it's built. Each one gets a scope doc and screen designs first.
 
-3. **Minesweeper.** Second turn-based game. It shows which shared pieces were really shared and which were slidepuzzle-specific.
-4. **Real-time stack and Asteroids.** `FixedStepLoop`, `GameCanvas`, touch controls, pause overlay. Done when a full game runs at a steady 60 fps on a mid-range device in a release build, measured with the GPU rendering profile, and pauses when backgrounded.
+3. **Minesweeper.** Second turn-based game. It shows which shared pieces were really shared and which were slidepuzzle-specific. Done. `PauseOverlay` moved into `core:ui` and the slide puzzle uses it too. `ZoomableBoard` stayed in the game as `Minefield`, since no second game wants it yet.
+4. **Real-time stack and Asteroids.** `FixedStepLoop`, `GameCanvas`, touch controls, pause overlay. Done when a full game runs at a steady 60 fps on a mid-range device in a release build, measured with the GPU rendering profile, and pauses when backgrounded. Built, apart from the frame-rate check on a mid-range device: `FixedStepLoop` and the geometry helpers are in `core:engine`, `GameCanvas`, `ControlPad`, `ArcadeStat`, `ArcadeButton` and `LightSystemBarIcons` are in `core:ui`, and the game is `games:asteroids`. The world is 1000 x 2000 units and letterboxes to fit. There is no start screen: the picker opens straight into a run, and the top 5 scores show on game over.
 5. **Space Invaders.** Reuses step 4. Most of the work is rules and sprites.
 6. **Polish.** Picker thumbnails, app icon, sound, haptics.
 

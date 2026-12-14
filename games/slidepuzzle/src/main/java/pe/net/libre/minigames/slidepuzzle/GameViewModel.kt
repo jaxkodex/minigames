@@ -45,6 +45,10 @@ class GameViewModel(
     var bests by mutableStateOf(loadBests())
         private set
 
+    /** The player paused, or the app left the foreground. The timer is stopped and the board ignores taps. */
+    var paused by mutableStateOf(false)
+        private set
+
     private var winJob: Job? = null
 
     init {
@@ -68,6 +72,7 @@ class GameViewModel(
         selectSide(side)
         winJob?.cancel()
         win = null
+        paused = false
         game = GameState.new(PuzzleSpec.square(selectedSide, Random.nextLong()))
         store.saveGame(game)
         screen = Screen.GAME
@@ -76,12 +81,22 @@ class GameViewModel(
     fun restart() {
         val current = game ?: return
         game = current.restart()
+        paused = false
         store.saveGame(game)
+    }
+
+    fun pause() {
+        if (screen == Screen.GAME && game?.isWon == false) paused = true
+    }
+
+    fun resume() {
+        paused = false
     }
 
     /** Back to the start screen. An unfinished game stays saved and can be resumed. */
     fun leaveGame() {
         winJob?.cancel()
+        paused = false
         if (game?.isWon == true) {
             game = null
             win = null
@@ -99,7 +114,7 @@ class GameViewModel(
 
     private fun play(move: (GameState) -> GameState) {
         val before = game ?: return
-        if (screen != Screen.GAME) return
+        if (screen != Screen.GAME || paused) return
         val after = move(before)
         if (after === before) return
         game = after
@@ -133,6 +148,8 @@ class GameViewModel(
 
     fun onBackground() {
         addTime(clock.stop())
+        // Coming back to a running clock is a surprise, so the player resumes by hand.
+        pause()
         game?.let { if (!it.isWon) store.saveGame(it) }
     }
 
@@ -140,7 +157,7 @@ class GameViewModel(
 
     private fun addTime(deltaMillis: Long) {
         val current = game ?: return
-        if (deltaMillis > 0 && screen == Screen.GAME) game = current.tick(deltaMillis)
+        if (deltaMillis > 0 && screen == Screen.GAME && !paused) game = current.tick(deltaMillis)
     }
 
     companion object {

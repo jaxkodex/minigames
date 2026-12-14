@@ -29,3 +29,11 @@ object Hues {
 
     val All = listOf(Coral, Orange, Yellow, Green, Blue, Violet, Pink)
 }
+
+/** Arcade games: CRT-black ground with phosphor-tinted lines. */
+object Arcade {
+    val Ground = Color(0xFF080B10)
+    val Vector = Color(0xFFEAF2EC)
+    val Green = Color(0xFF4DFF7C)
+    val Dim = Color(0xFF5E6B66)
+}

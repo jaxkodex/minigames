@@ -40,6 +40,8 @@ dependencies {
     implementation(project(":core:ui"))
     // Every game in the catalog. Add a line here and an entry in Catalog.kt for a new game.
     implementation(project(":games:slidepuzzle"))
+    implementation(project(":games:minesweeper"))
+    implementation(project(":games:asteroids"))
 
     implementation(platform(libs.androidx.compose.bom))
     implementation(libs.androidx.activity.compose)
