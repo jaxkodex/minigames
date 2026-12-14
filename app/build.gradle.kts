@@ -28,7 +28,7 @@ val releaseKeystore = keystoreFile("MINIGAMES_RELEASE_KEYSTORE", "minigames.rele
 android {
     namespace = "pe.net.libre.minigames"
     compileSdk {
-        version = release(37)
+        version = release(37) { minorApiLevel = 1 }
     }
 
     defaultConfig {
