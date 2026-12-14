@@ -18,7 +18,8 @@ These carry over from slidepuzzle and apply to every game.
 - **Offline.** No `INTERNET` permission. Generate or bundle all content on the device.
 - **No game engine.** Kotlin and Jetpack Compose only. Asteroids and Space Invaders draw at most a few hundred shapes per frame, and a Compose `Canvas` driven by `withFrameNanos` handles that at 60 fps. An engine would add 30 to 40 MB and a second UI stack for four small games.
 - **Game rules stay Android-free.** Every game's rules and simulation live in plain Kotlin with no `android.*` or `androidx.*` imports. They can be unit-tested on the JVM and moved to Kotlin Multiplatform later.
-- **No new dependencies** unless something needs one. The only planned additions are `lifecycle-viewmodel-compose` (for `viewModel()` inside a game) and, if we want it, Navigation 3. See "Navigation".
+- **No new dependencies** unless something needs one. The only additions so far are `lifecycle-viewmodel-compose` (for `viewModel()` inside a game) and `lifecycle-runtime-compose` (for `ForegroundEffect`). Navigation 3 comes only if we need it. See "Navigation".
+- **No saved progress in new games for now.** A game in progress is lost when the app process dies. High scores are always saved. The slide puzzle keeps the save it already had.
 - **Build:** AGP 9.4.1, Kotlin 2.2.10, Compose BOM 2026.02.01, `compileSdk`/`targetSdk` 37, `minSdk` 32, Java 11. The JDK is the Android Studio JBR at `/Applications/Android Studio.app/Contents/jbr/Contents/Home`.
 
 ## Module layout
@@ -91,12 +92,12 @@ interface MiniGame {
 interface GameHost {
     /** This game's storage, namespaced by id. */
     val storage: GameStorage
-    /** False while the app is in the background or the game is covered. Real-time games pause on false. */
-    val isActive: State<Boolean>
     /** Leave the game and go back to the picker. */
     fun exit()
 }
 ```
+
+To pause, a game calls `ForegroundEffect(onForeground, onBackground)` from `core:ui` rather than reading a state from the host. The callbacks run synchronously on the lifecycle event, which matters: Compose stops producing frames once the app is hidden, so a state change would never be seen in time to save or stop a clock. `onBackground` also fires when the player closes the game.
 
 `app` keeps the list:
 
@@ -115,7 +116,7 @@ Each game owns its internal screens (start, play, result) and its own back handl
 Same pattern slidepuzzle already uses:
 
 - Immutable state (`data class`) with pure transition functions: `state.reveal(cell)` returns a new state.
-- The ViewModel holds the state in `mutableStateOf`, saves after each move, and runs a wall-clock timer that counts only while `host.isActive` is true.
+- The ViewModel holds the state in `mutableStateOf`, saves after each move, and runs a wall-clock timer that counts only while the game is in front (`GameClock` driven by `ForegroundEffect`).
 - Compose recomposes on each state change. That's fine at human input rates.
 
 The timer logic in slidepuzzle's `GameViewModel` (`onAppResumed`, `onAppPaused`, `tickClock`) moves to `core:engine` as `GameClock` so both games share it.
@@ -142,7 +143,7 @@ class FixedStepLoop(val stepNanos: Long = 16_666_667) {
 - **World units, not pixels.** Each game picks a virtual size (Space Invaders 224 x 256, Asteroids 1000 x 1000 with wraparound). The renderer scales to fit and letterboxes. Rules never see screen size.
 - **Rendering.** `core:ui` provides `GameCanvas(loop, world, onFrame) { drawScope -> ... }`. It runs `withFrameNanos` in a `LaunchedEffect`, advances the loop, bumps a frame counter that only the draw phase reads, and calls the game's draw lambda. Composition and layout don't rerun per frame, only drawing does.
 - **Input** is a small value the UI fills and the sim reads each step (`AsteroidsInput(rotate: Float, thrust: Boolean, fire: Boolean)`). Touch controls, a keyboard, or a gamepad all write the same value.
-- **Pause** stops the loop whenever `host.isActive` is false and shows a pause overlay. Resume needs a tap, so the player isn't dropped into a live wave.
+- **Pause** stops the loop on `ForegroundEffect`'s `onBackground` and shows a pause overlay. Resume needs a tap, so the player isn't dropped into a live wave.
 - **Saving.** Arcade runs aren't saved across process death, the same as a real cabinet. High scores are.
 
 ### Shared pieces in `core:engine`
@@ -169,18 +170,22 @@ Only what two games actually use. Don't build ahead.
 ```kotlin
 interface GameStorage {
     fun getString(key: String): String?
-    fun putString(key: String, value: String?)
-    // getInt/putInt/getLong/putLong ...
-    fun leaderboard(name: String, order: Order, size: Int = 10): Leaderboard
+    fun putString(key: String, value: String?)   // null removes
+    fun getInt(key: String, default: Int): Int
+    fun putInt(key: String, value: Int)
+    fun leaderboard(name: String, order: Order, capacity: Int = 10): Leaderboard
 }
 
 enum class Order { LOWER_IS_BETTER, HIGHER_IS_BETTER }
 
-interface Leaderboard {
-    val entries: List<Score>              // best first
-    fun submit(value: Long): Rank?        // null if it didn't place
+class Leaderboard {
+    val entries: List<Long>               // best first
+    val best: Long?
+    fun submit(value: Long): Int?         // rank, 0 = new best, null if it didn't place
 }
 ```
+
+A tie ranks after the existing entry, so matching the best isn't a new best. `InMemoryGameStorage` backs unit tests. Add more value types (dates on scores, `getLong`) when a game needs them.
 
 - Backed by one `SharedPreferences` file per game (`game.<id>`), so games can't collide on keys and clearing one game is easy.
 - Each game encodes its own save format, as slidepuzzle's `Store.encode`/`decode` does, and returns null on anything unreadable so a bad save never crashes launch.
@@ -236,8 +241,11 @@ Short notes to feed each game's own scope doc.
 
 Each step ends with `./gradlew test assembleDebug` passing and the app running with networking off.
 
-1. **Skeleton.** `git init`, `build-logic`, empty `core:*` modules, the `MiniGame` contract, a picker screen showing one placeholder game. Delete the template `Greeting`.
-2. **Port slide puzzle.** Proves the turn-based path, storage, and shared UI. Done when it plays the same as the standalone app and best scores survive a force-close.
+1. **Skeleton.** Done. `build-logic`, `core:*`, the `MiniGame` contract, and a working picker. The picker look is temporary until the design pass.
+2. **Port slide puzzle.** Done. It plays the same as the standalone app, the timer pauses in the background, and the in-progress board and best scores survive a force-stop. Checked on the Pixel 8 emulator.
+
+Every game from here on is designed before it's built. Each one gets a scope doc and screen designs first.
+
 3. **Minesweeper.** Second turn-based game. It shows which shared pieces were really shared and which were slidepuzzle-specific.
 4. **Real-time stack and Asteroids.** `FixedStepLoop`, `GameCanvas`, touch controls, pause overlay. Done when a full game runs at a steady 60 fps on a mid-range device in a release build, measured with the GPU rendering profile, and pauses when backgrounded.
 5. **Space Invaders.** Reuses step 4. Most of the work is rules and sprites.
@@ -245,16 +253,19 @@ Each step ends with `./gradlew test assembleDebug` passing and the app running w
 
 Steps 2 and 3 can run in parallel after step 1, and so can steps 3 and 4. Step 5 needs step 4.
 
-## Decisions to confirm
+## Decisions
 
-The plan assumes these. Raise it before building if one is wrong.
+Confirmed:
 
 - One app with a picker, not separate apps sharing a library.
 - Each game is a Gradle module, and game rules stay in pure Kotlin.
-- Arcade games don't save a run in progress, only high scores.
-- The slidepuzzle palette is the house style for the picker. Arcade games use their own dark looks.
+- New games don't save a run in progress, only high scores.
+- The slidepuzzle palette is the house style for the picker, and arcade games use their own dark looks. Both get a design pass before development.
+- The standalone `slidepuzzle` project is frozen at its first git commit. Bug fixes happen in `minigames`.
+
+Assumed, raise it if wrong:
+
 - Hand-rolled navigation now, Navigation 3 only if we need deep links.
-- The standalone `slidepuzzle` project is frozen once the port lands. Bug fixes happen in `minigames`.
 
 ## Future work
 

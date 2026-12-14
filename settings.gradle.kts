@@ -1,4 +1,5 @@
 pluginManagement {
+    includeBuild("build-logic")
     repositories {
         google {
             content {
@@ -23,5 +24,9 @@ dependencyResolutionManagement {
 }
 
 rootProject.name = "minigames"
+
 include(":app")
- 
+include(":core:engine")
+include(":core:data")
+include(":core:ui")
+include(":games:slidepuzzle")
