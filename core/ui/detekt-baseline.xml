@@ -1,0 +1,12 @@
+<?xml version="1.0" ?>
+<SmellBaseline>
+  <ManuallySuppressedIssues/>
+  <CurrentIssues>
+    <ID>CognitiveComplexMethod:Buttons.kt$@Composable fun GameButton( label: String, onClick: () -&gt; Unit, modifier: Modifier = Modifier, tone: ButtonTone = ButtonTone.Primary, )</ID>
+    <ID>CognitiveComplexMethod:Confetti.kt$@Composable fun ConfettiBurst( origin: Offset, modifier: Modifier = Modifier, count: Int = 110, colors: List&lt;Color&gt; = Hues.All, )</ID>
+    <ID>CyclomaticComplexMethod:Buttons.kt$@Composable fun GameButton( label: String, onClick: () -&gt; Unit, modifier: Modifier = Modifier, tone: ButtonTone = ButtonTone.Primary, )</ID>
+    <ID>LoopWithTooManyJumpStatements:Confetti.kt$for</ID>
+    <ID>MaxLineLength:PauseOverlay.kt$Modifier.padding(top = 10.dp).background(Ground, CircleShape).padding(horizontal = 14.dp, vertical = 6.dp)</ID>
+    <ID>MaxLineLength:PauseOverlay.kt$Text("Timer stopped at $timeText", color = InkSoft, fontSize = 13.sp, fontWeight = FontWeight.ExtraBold)</ID>
+  </CurrentIssues>
+</SmellBaseline>

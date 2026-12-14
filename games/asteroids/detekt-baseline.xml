@@ -1,0 +1,14 @@
+<?xml version="1.0" ?>
+<SmellBaseline>
+  <ManuallySuppressedIssues/>
+  <CurrentIssues>
+    <ID>CognitiveComplexMethod:PlayScreen.kt$@Composable private fun StickHalf(vm: AsteroidsViewModel, modifier: Modifier)</ID>
+    <ID>CognitiveComplexMethod:Render.kt$fun DrawScope.drawWorld(world: AsteroidsWorld)</ID>
+    <ID>LoopWithTooManyJumpStatements:PlayScreen.kt$do</ID>
+    <ID>MaxLineLength:AsteroidsWorld.kt$AsteroidsInput$/** Heading to turn toward, in radians (0 is up, clockwise positive), or null for none. The ship turns at its normal rate. */</ID>
+    <ID>MaxLineLength:GameOverScreen.kt$Text("$rank.", color = ink, fontSize = 17.sp, fontWeight = FontWeight.Bold, fontFamily = Mono, modifier = Modifier.weight(1f))</ID>
+    <ID>MaxLineLength:PlayScreen.kt$.</ID>
+    <ID>MaxLineLength:Thumbnail.kt$drawLine(Arcade.Vector, Offset(46f * s, 30f * s), Offset(46f * s, 22f * s), strokeWidth = 2.4.dp.toPx(), cap = StrokeCap.Round)</ID>
+    <ID>ReturnCount:AsteroidsWorld.kt$AsteroidsWorld$private fun tryRespawn()</ID>
+  </CurrentIssues>
+</SmellBaseline>

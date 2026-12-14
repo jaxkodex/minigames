@@ -14,3 +14,7 @@ build/
 .cxx
 local.properties
 .kotlin/
+
+# Signing keys never belong in the repo. They live in GitHub secrets.
+*.jks
+*.keystore

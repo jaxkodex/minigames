@@ -1,0 +1,29 @@
+<?xml version="1.0" ?>
+<SmellBaseline>
+  <ManuallySuppressedIssues/>
+  <CurrentIssues>
+    <ID>CognitiveComplexMethod:GameScreen.kt$@Composable fun GameScreen( game: GameState, best: Long?, newBest: Boolean, mode: TapMode, paused: Boolean, onMode: (TapMode) -&gt; Unit, onTap: (Int) -&gt; Unit, onLongPress: (Int) -&gt; Unit, onPause: () -&gt; Unit, onResume: () -&gt; Unit, onBack: () -&gt; Unit, onNewGame: () -&gt; Unit, onChangeDifficulty: () -&gt; Unit, onQuit: () -&gt; Unit, )</ID>
+    <ID>CognitiveComplexMethod:GameState.kt$GameState$private fun openFrom(starts: List&lt;Int&gt;): GameState</ID>
+    <ID>CognitiveComplexMethod:StartScreen.kt$@Composable private fun DifficultyRow(difficulty: Difficulty, best: Long?, selected: Boolean, onClick: () -&gt; Unit)</ID>
+    <ID>ComplexCondition:GameStateTest.kt$GameStateTest$(dr != 0 || dc != 0) &amp;&amp; r in 0 until rows &amp;&amp; c in 0 until cols</ID>
+    <ID>LongMethod:GameScreen.kt$@Composable fun GameScreen( game: GameState, best: Long?, newBest: Boolean, mode: TapMode, paused: Boolean, onMode: (TapMode) -&gt; Unit, onTap: (Int) -&gt; Unit, onLongPress: (Int) -&gt; Unit, onPause: () -&gt; Unit, onResume: () -&gt; Unit, onBack: () -&gt; Unit, onNewGame: () -&gt; Unit, onChangeDifficulty: () -&gt; Unit, onQuit: () -&gt; Unit, )</ID>
+    <ID>LongMethod:StartScreen.kt$@Composable fun StartScreen( selected: Difficulty, bests: Map&lt;Difficulty, Long?&gt;, onSelect: (Difficulty) -&gt; Unit, onPlay: () -&gt; Unit, onExit: () -&gt; Unit, )</ID>
+    <ID>LongParameterList:GameScreen.kt$( game: GameState, best: Long?, newBest: Boolean, mode: TapMode, paused: Boolean, onMode: (TapMode) -&gt; Unit, onTap: (Int) -&gt; Unit, onLongPress: (Int) -&gt; Unit, onPause: () -&gt; Unit, onResume: () -&gt; Unit, onBack: () -&gt; Unit, onNewGame: () -&gt; Unit, onChangeDifficulty: () -&gt; Unit, onQuit: () -&gt; Unit, )</ID>
+    <ID>LongParameterList:Minefield.kt$( game: GameState, geometry: Geometry, contentWidth: Dp, contentHeight: Dp, interactive: Boolean, onTap: (Int) -&gt; Unit, onLongPress: (Int) -&gt; Unit, modifier: Modifier, )</ID>
+    <ID>LoopWithTooManyJumpStatements:GameState.kt$GameState$while</ID>
+    <ID>MaxLineLength:GameScreen.kt$"TAP TO ${if (mode == TapMode.REVEAL) "REVEAL" else "FLAG"} · LONG-PRESS TO ${if (mode == TapMode.REVEAL) "FLAG" else "REVEAL"}"</ID>
+    <ID>MaxLineLength:GameScreen.kt$private</ID>
+    <ID>MaxLineLength:GameStateTest.kt$GameStateTest$start.isOpen(it) &amp;&amp; start.adjacentMines(it) == 1 &amp;&amp; start.neighbors(it).any { n -&gt; !start.isOpen(n) &amp;&amp; !start.isMine(n) }</ID>
+    <ID>MaxLineLength:GameStateTest.kt$GameStateTest$val number = (0 until start.rows * start.cols).first { start.isOpen(it) &amp;&amp; start.adjacentMines(it) &gt; 0 &amp;&amp; start.neighbors(it).any { n -&gt; !start.isOpen(n) } }</ID>
+    <ID>MaxLineLength:Minefield.kt$drawLine(color, Offset(center.x - dx, center.y - dy), Offset(center.x + dx, center.y + dy), width, StrokeCap.Round)</ID>
+    <ID>MaxLineLength:Minefield.kt$val style = TextStyle(fontSize = with(density) { (geometry.stride * 0.56f).toSp() }, fontWeight = FontWeight.Black)</ID>
+    <ID>MaxLineLength:StartScreen.kt$Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 16.dp, vertical = 16.dp)</ID>
+    <ID>MaxLineLength:StartScreen.kt$Text("Minesweeper", color = Ink, fontSize = 34.sp, fontWeight = FontWeight.Black, lineHeight = 36.sp)</ID>
+    <ID>MaxLineLength:StartScreen.kt$Text(bestTime, color = if (selected) Color.White else Ink, fontSize = 18.sp, fontWeight = FontWeight.Black)</ID>
+    <ID>ReturnCount:GameState.kt$GameState$fun reveal(index: Int): GameState</ID>
+    <ID>ReturnCount:GameState.kt$GameState$private fun chord(index: Int): GameState</ID>
+    <ID>ReturnCount:GameState.kt$GameState$private fun openFrom(starts: List&lt;Int&gt;): GameState</ID>
+    <ID>ReturnCount:Minefield.kt$Geometry$fun cellAt(x: Float, y: Float): Int</ID>
+    <ID>ReturnCount:MinesweeperViewModel.kt$MinesweeperViewModel$private fun play(move: (GameState) -&gt; GameState)</ID>
+  </CurrentIssues>
+</SmellBaseline>

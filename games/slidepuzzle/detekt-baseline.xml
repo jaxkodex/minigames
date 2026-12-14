@@ -1,0 +1,19 @@
+<?xml version="1.0" ?>
+<SmellBaseline>
+  <ManuallySuppressedIssues/>
+  <CurrentIssues>
+    <ID>CognitiveComplexMethod:GameScreen.kt$@OptIn(ExperimentalMaterial3Api::class) @Composable fun GameScreen( game: GameState, paused: Boolean, onPause: () -&gt; Unit, onResume: () -&gt; Unit, onQuit: () -&gt; Unit, bests: Map&lt;Int, BestScore&gt;, selectedSide: Int, onSelectSide: (Int) -&gt; Unit, onTap: (Int) -&gt; Unit, onSwipe: (Direction) -&gt; Unit, onBack: () -&gt; Unit, onRestart: () -&gt; Unit, onNewGame: (Int) -&gt; Unit, )</ID>
+    <ID>CognitiveComplexMethod:PuzzleBoard.kt$@Composable fun PuzzleBoard( board: Board, onTap: (Int) -&gt; Unit, onSwipe: (Direction) -&gt; Unit, modifier: Modifier = Modifier, enabled: Boolean = true, celebrating: Boolean = false, tile: @Composable (number: Int, size: Dp) -&gt; Unit = { number, size -&gt; Tile(number, size, hue = TileHue.forTile(number, board.width, board.height)) }, )</ID>
+    <ID>CognitiveComplexMethod:SizeChip.kt$@Composable fun SizeChip( side: Int, best: String, selected: Boolean, onClick: () -&gt; Unit, modifier: Modifier = Modifier, )</ID>
+    <ID>CyclomaticComplexMethod:PuzzleBoard.kt$@Composable fun PuzzleBoard( board: Board, onTap: (Int) -&gt; Unit, onSwipe: (Direction) -&gt; Unit, modifier: Modifier = Modifier, enabled: Boolean = true, celebrating: Boolean = false, tile: @Composable (number: Int, size: Dp) -&gt; Unit = { number, size -&gt; Tile(number, size, hue = TileHue.forTile(number, board.width, board.height)) }, )</ID>
+    <ID>LongMethod:GameScreen.kt$@OptIn(ExperimentalMaterial3Api::class) @Composable fun GameScreen( game: GameState, paused: Boolean, onPause: () -&gt; Unit, onResume: () -&gt; Unit, onQuit: () -&gt; Unit, bests: Map&lt;Int, BestScore&gt;, selectedSide: Int, onSelectSide: (Int) -&gt; Unit, onTap: (Int) -&gt; Unit, onSwipe: (Direction) -&gt; Unit, onBack: () -&gt; Unit, onRestart: () -&gt; Unit, onNewGame: (Int) -&gt; Unit, )</ID>
+    <ID>LongMethod:PuzzleBoard.kt$@Composable fun PuzzleBoard( board: Board, onTap: (Int) -&gt; Unit, onSwipe: (Direction) -&gt; Unit, modifier: Modifier = Modifier, enabled: Boolean = true, celebrating: Boolean = false, tile: @Composable (number: Int, size: Dp) -&gt; Unit = { number, size -&gt; Tile(number, size, hue = TileHue.forTile(number, board.width, board.height)) }, )</ID>
+    <ID>LongMethod:StartScreen.kt$@Composable fun StartScreen( selected: Int, bests: Map&lt;Int, BestScore&gt;, canResume: Boolean, onSelect: (Int) -&gt; Unit, onPlay: () -&gt; Unit, onResume: () -&gt; Unit, onExit: () -&gt; Unit, )</ID>
+    <ID>LongMethod:WinScreen.kt$@Composable fun WinScreen(result: WinResult, onPlayAgain: () -&gt; Unit, onChangeSize: () -&gt; Unit)</ID>
+    <ID>LongParameterList:GameScreen.kt$( game: GameState, paused: Boolean, onPause: () -&gt; Unit, onResume: () -&gt; Unit, onQuit: () -&gt; Unit, bests: Map&lt;Int, BestScore&gt;, selectedSide: Int, onSelectSide: (Int) -&gt; Unit, onTap: (Int) -&gt; Unit, onSwipe: (Direction) -&gt; Unit, onBack: () -&gt; Unit, onRestart: () -&gt; Unit, onNewGame: (Int) -&gt; Unit, )</ID>
+    <ID>MatchingDeclarationName:Tile.kt$TileHue</ID>
+    <ID>MaxLineLength:GameStateTest.kt$GameStateTest$val played = GameState.new(spec).let { g -&gt; g.tap(g.board.tiles.indices.first { g.board.canMove(it) }).tick(900) }</ID>
+    <ID>MaxLineLength:StartScreen.kt$Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 24.dp, vertical = 20.dp)</ID>
+    <ID>ReturnCount:GameViewModel.kt$GameViewModel$private fun play(move: (GameState) -&gt; GameState)</ID>
+  </CurrentIssues>
+</SmellBaseline>
