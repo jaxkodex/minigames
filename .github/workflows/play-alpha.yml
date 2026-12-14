@@ -160,7 +160,9 @@ jobs:
           packageName: pe.net.libre.minigames
           releaseFiles: app/build/outputs/bundle/release/app-release.aab
           tracks: alpha
-          status: completed
+          # Play only accepts `draft` while the app's setup is unfinished. Set the repository
+          # variable PLAY_RELEASE_STATUS=draft until then, and delete it afterwards.
+          status: ${{ vars.PLAY_RELEASE_STATUS || 'completed' }}
           releaseName: alpha-${{ github.sha }}
 
       - name: Summarize release

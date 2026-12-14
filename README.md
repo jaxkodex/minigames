@@ -65,3 +65,8 @@ variable `PLAY_VERSION_CODE_FLOOR` to the highest code used and rerun.
    anything else.
 
 Until these are set, the workflow fails at its first credentials step.
+
+While the app's Play Console setup is unfinished, Play rejects completed releases with "Only
+releases with status draft may be created on draft app". Set the repository variable
+`PLAY_RELEASE_STATUS` to `draft` until then. Each run uploads the bundle as a draft that you
+roll out by hand in Play Console. Delete the variable when setup is done.
