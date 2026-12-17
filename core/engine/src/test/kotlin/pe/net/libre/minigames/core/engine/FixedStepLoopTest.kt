@@ -7,6 +7,14 @@ class FixedStepLoopTest {
     private val step = 10L
 
     @Test
+    fun alphaIsTheLeftoverFractionOfAStep() {
+        val loop = FixedStepLoop(step)
+        loop.advance(1_000) {}
+        loop.advance(1_025) {}
+        assertEquals(0.5f, loop.alpha, 0.001f)
+    }
+
+    @Test
     fun firstFrameRunsNoSteps() {
         val loop = FixedStepLoop(step)
         var n = 0

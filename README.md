@@ -1,7 +1,7 @@
 # Minigames
 
-One Android app with a picker and several small offline games: slide puzzle, Minesweeper and
-Asteroids. See [ARCHITECTURE.md](ARCHITECTURE.md) for how the code is split.
+One Android app with a picker and several small offline games: slide puzzle, Minesweeper,
+Asteroids and Pipes, a rotate-only pipe puzzle with flow splitting. See [ARCHITECTURE.md](ARCHITECTURE.md) for how the code is split.
 
 ## CI
 

@@ -1,0 +1,227 @@
+package pe.net.libre.minigames.sinkingmine
+
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import androidx.lifecycle.ViewModel
+import pe.net.libre.minigames.core.engine.FixedStepLoop
+import pe.net.libre.minigames.sinkingmine.data.Store
+import pe.net.libre.minigames.sinkingmine.fx.MineFx
+import pe.net.libre.minigames.sinkingmine.logic.EventKind
+import pe.net.libre.minigames.sinkingmine.logic.MineEvent
+import pe.net.libre.minigames.sinkingmine.logic.Phase
+import pe.net.libre.minigames.sinkingmine.logic.MineInput
+import pe.net.libre.minigames.sinkingmine.logic.SinkingMineWorld
+import kotlin.random.Random
+
+/** Haptics, and later sound. The screen plugs one in while the game is showing. */
+interface MineFeedback {
+    fun event(e: MineEvent)
+
+    /** The slime is close. [urgency] runs from 0 to 1. */
+    fun heartbeat(urgency: Float)
+
+    fun stop()
+}
+
+/** What the HUD shows. A new value is published only when one of these changes. */
+data class Hud(val meters: Int, val gems: Int, val ghosts: Int, val flipReady: Boolean, val dashReady: Boolean)
+
+/** A finished run. [rank] is its place on the board, 0 for a new high score, null if it didn't place. */
+data class RunResult(
+    val meters: Int,
+    val gems: Int,
+    val flips: Int,
+    val seconds: Int,
+    val rank: Int?,
+    /** Best before this run, or null on a first run. */
+    val previousBest: Int?,
+)
+
+class SinkingMineViewModel(private val store: Store) : ViewModel() {
+
+    val loop = FixedStepLoop()
+    val input = MineInput()
+
+    /** Mutated in place every step. Compose reads it only while drawing. */
+    var world = SinkingMineWorld(seed = Random.nextLong())
+        private set
+
+    /** Animation on top of [world]. Also mutated in place and read only while drawing. */
+    var fx = MineFx()
+        private set
+
+    /** Steps left in which the rules stand still, so a hit lands with weight. */
+    private var hitstop = 0
+
+    var feedback: MineFeedback? = null
+    private var beatIn = 0
+
+    /** 0 is the normal shaft, 1 the violet flipped one. Moves over [FADE_STEPS] steps (about 250 ms). */
+    var flipFade = 0f
+        private set
+
+    var hud by mutableStateOf(hudOf(world))
+        private set
+    var started by mutableStateOf(false)
+        private set
+    var paused by mutableStateOf(false)
+        private set
+    var result by mutableStateOf<RunResult?>(null)
+        private set
+
+    val best: Long? get() = store.best
+
+    // Taps can start and end between two steps, so a press stays visible for one step after release.
+    private var pulseFlip = false
+    private var pulseDash = false
+    private var releaseJumpAfterStep = false
+    private var viewHeight = SinkingMineWorld.DEFAULT_VIEW_HEIGHT
+
+    val running: Boolean get() = started && !paused && result == null
+
+    fun start() {
+        started = true
+    }
+
+    fun setViewHeight(units: Float) {
+        viewHeight = units
+        world.viewHeight = units
+    }
+
+    fun newGame(autoStart: Boolean = true) {
+        world = SinkingMineWorld(seed = Random.nextLong()).also { it.viewHeight = viewHeight }
+        fx = MineFx()
+        hitstop = 0
+        flipFade = 0f
+        hud = hudOf(world)
+        result = null
+        paused = false
+        started = autoStart
+        releaseControls()
+    }
+
+    fun step() {
+        if (hitstop > 0) {
+            hitstop--
+            world.hold()
+            fx.hold()
+            return
+        }
+        if (fx.dying) {
+            // The rules have stopped. Let the fall play out before the result screen.
+            world.step(input)
+            fx.step(world)
+            if (fx.deathDone && result == null) finish()
+            return
+        }
+        input.flip = pulseFlip
+        input.dash = pulseDash
+        world.step(input)
+        for (e in world.events) {
+            fx.onEvent(e, world)
+            feedback?.event(e)
+            when (e.kind) {
+                EventKind.DEATH -> {
+                    hitstop = DEATH_HITSTOP
+                    releaseControls()
+                }
+                EventKind.RESCUE -> hitstop = RESCUE_HITSTOP
+                else -> Unit
+            }
+        }
+        fx.step(world)
+        heartbeat()
+        pulseFlip = false
+        pulseDash = false
+        if (releaseJumpAfterStep) {
+            input.jump = false
+            releaseJumpAfterStep = false
+        }
+        val target = if (world.gravity < 0) 1f else 0f
+        flipFade += (target - flipFade).coerceIn(-1f / FADE_STEPS, 1f / FADE_STEPS)
+        val now = hudOf(world)
+        if (now != hud) hud = now
+    }
+
+    /** Beats faster as the slime closes in. Silent while it's out of [SinkingMineWorld.DANGER_GAP]. */
+    private fun heartbeat() {
+        if (world.phase != Phase.PLAYING) return
+        val urgency = world.danger
+        if (urgency <= 0f) {
+            beatIn = 0
+            return
+        }
+        if (--beatIn > 0) return
+        feedback?.heartbeat(urgency)
+        beatIn = (BEAT_SLOW - (BEAT_SLOW - BEAT_FAST) * urgency).toInt()
+    }
+
+    private fun finish() {
+        val previous = store.best?.toInt()
+        val rank = store.record(world.heightMeters)
+        result = RunResult(
+            world.heightMeters, world.gems, world.flips, (world.steps / 60).toInt(), rank, previous,
+        )
+        releaseControls()
+    }
+
+    fun pause() {
+        if (started && result == null) {
+            paused = true
+            feedback?.stop()
+            releaseControls()
+        }
+    }
+
+    fun resume() {
+        paused = false
+    }
+
+    /** Left thumb: -1, 0 or 1 for the stick's horizontal push. */
+    fun steer(dir: Int) {
+        input.left = dir < 0
+        input.right = dir > 0
+    }
+
+    fun holdJump(down: Boolean) {
+        if (down) {
+            input.jump = true
+            releaseJumpAfterStep = false
+        } else {
+            releaseJumpAfterStep = true
+        }
+    }
+
+    fun flick(dir: Int) {
+        input.dashDir = dir
+        pulseDash = true
+    }
+
+    fun flip() {
+        pulseFlip = true
+    }
+
+    /** Fingers still down when a screen covers the controls never send a release, so drop the held state here. */
+    private fun releaseControls() {
+        input.left = false
+        input.right = false
+        input.jump = false
+        input.dash = false
+        input.flip = false
+        pulseFlip = false
+        pulseDash = false
+        releaseJumpAfterStep = false
+    }
+
+    private fun hudOf(w: SinkingMineWorld) = Hud(w.heightMeters, w.gems, w.ghosts, w.flipReady, w.dashReady)
+
+    companion object {
+        const val FADE_STEPS = 15
+        private const val DEATH_HITSTOP = 6
+        private const val RESCUE_HITSTOP = 5
+
+        private const val BEAT_SLOW = 54
+        private const val BEAT_FAST = 26
+    }
+}
