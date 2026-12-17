@@ -5,7 +5,9 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.lifecycle.ViewModel
 import pe.net.libre.minigames.core.engine.FixedStepLoop
+import pe.net.libre.minigames.sinkingmine.data.MineSettings
 import pe.net.libre.minigames.sinkingmine.data.Store
+import pe.net.libre.minigames.sinkingmine.logic.Daily
 import pe.net.libre.minigames.sinkingmine.fx.MineCues
 import pe.net.libre.minigames.sinkingmine.fx.MineFx
 import pe.net.libre.minigames.sinkingmine.logic.EventKind
@@ -13,6 +15,7 @@ import pe.net.libre.minigames.sinkingmine.logic.MineEvent
 import pe.net.libre.minigames.sinkingmine.logic.Phase
 import pe.net.libre.minigames.sinkingmine.logic.MineInput
 import pe.net.libre.minigames.sinkingmine.logic.SinkingMineWorld
+import java.time.ZonedDateTime
 import kotlin.random.Random
 
 /** Haptics, and later sound. The screen plugs one in while the game is showing. */
@@ -49,9 +52,30 @@ data class RunResult(
     val rank: Int?,
     /** Best before this run, or null on a first run. */
     val previousBest: Int?,
+    /** Died beside a grip span, and which one counting from the bottom of its side (1 first). */
+    val besideGrip: Boolean = false,
+    val gripOrdinal: Int = 0,
+    /** A daily shaft run. */
+    val daily: Boolean = false,
+    /** Ghosts outlasted in the best run before this one, or null if unknown. */
+    val previousBestGhosts: Int? = null,
 )
 
-class SinkingMineViewModel(private val store: Store) : ViewModel() {
+class SinkingMineViewModel(
+    private val store: Store,
+    private val clock: () -> ZonedDateTime = { ZonedDateTime.now() },
+) : ViewModel() {
+
+    /** The menu, settings, daily shaft and onboarding. */
+    val menu = MenuModel(store, clock) { daily -> newGame(autoStart = true, daily = daily) }
+
+    /** What the settings screen saved. The play screen reads haptics and reduced motion from here. */
+    val settings: MineSettings get() = menu.settings
+
+    /** The current run is the daily shaft, and the date key it was started under. */
+    var daily = false
+        private set
+    private var dailyKey = 0
 
     val loop = FixedStepLoop()
     val input = MineInput()
@@ -90,7 +114,7 @@ class SinkingMineViewModel(private val store: Store) : ViewModel() {
     var showHints by mutableStateOf(false)
         private set
 
-    val best: Long? get() = store.best
+    val best: Long? get() = menu.best
 
     // Taps can start and end between two steps, so a press stays visible for one step after release.
     private var pulseFlip = false
@@ -114,8 +138,20 @@ class SinkingMineViewModel(private val store: Store) : ViewModel() {
         world.viewHeight = units
     }
 
-    fun newGame(autoStart: Boolean = true) {
-        world = SinkingMineWorld(seed = Random.nextLong()).also { it.viewHeight = viewHeight }
+    /** Starts over: a new shaft of the same kind (the daily shaft again if this is one), no summary, no pause. */
+    fun restart() = newGame(autoStart = true, daily = daily)
+
+    /** Back to the menu with a fresh shaft waiting. */
+    fun toMenu() {
+        newGame(autoStart = false)
+        menu.toMenu()
+    }
+
+    fun newGame(autoStart: Boolean = true, daily: Boolean = false) {
+        this.daily = daily
+        dailyKey = if (daily) Daily.dateKey(clock().toLocalDate()) else 0
+        val seed = if (daily) Daily.seed(clock().toLocalDate()) else Random.nextLong()
+        world = SinkingMineWorld(seed = seed).also { it.viewHeight = viewHeight }
         fx = MineFx()
         hitstop = 0
         flipFade = 0f
@@ -191,10 +227,14 @@ class SinkingMineViewModel(private val store: Store) : ViewModel() {
     }
 
     private fun finish() {
-        val previous = store.best?.toInt()
-        val rank = store.record(world.heightMeters)
+        val record = store.finishRun(world.heightMeters, world.ghostsOutlasted)
+        if (dailyKey != 0) store.recordDaily(dailyKey, world.heightMeters)
+        menu.refresh()
         result = RunResult(
-            world.heightMeters, world.ghostsOutlasted, world.flips, (world.steps / 60).toInt(), rank, previous,
+            world.heightMeters, world.ghostsOutlasted, world.flips, (world.steps / 60).toInt(),
+            record.rank, record.previousBest,
+            besideGrip = world.deathBesideGrip, gripOrdinal = world.deathGripOrdinal,
+            daily = dailyKey != 0, previousBestGhosts = record.previousBestGhosts,
         )
         releaseControls()
     }
