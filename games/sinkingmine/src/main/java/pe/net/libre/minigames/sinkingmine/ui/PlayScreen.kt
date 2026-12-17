@@ -1,19 +1,14 @@
 package pe.net.libre.minigames.sinkingmine.ui
 
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectTapGestures
-import androidx.compose.foundation.interaction.MutableInteractionSource
-import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
-import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.safeDrawingPadding
-import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
@@ -25,13 +20,9 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import pe.net.libre.minigames.core.ui.GameCanvas
-import pe.net.libre.minigames.core.ui.components.ArcadeButton
-import pe.net.libre.minigames.core.ui.components.ArcadeButtonTone
 import pe.net.libre.minigames.sinkingmine.SinkingMineViewModel
 import pe.net.libre.minigames.sinkingmine.logic.SinkingMineWorld
 
@@ -88,7 +79,7 @@ fun PlayScreen(
             HudLayer(vm, sprites, reducedMotion, maxHeight)
             // A dying Moth takes no taps, including the ones on the fading buttons.
             if (vm.dying) Box(Modifier.fillMaxSize().pointerInput(Unit) { detectTapGestures { } })
-            if (vm.paused) PauseScreen(palette, onResume = vm::resume, onQuit = onQuit)
+            if (vm.paused) PauseScreen(vm.hud, onResume = vm::resume, onRestart = vm::restart, onQuit = onQuit)
         }
     }
 }
@@ -116,31 +107,3 @@ private fun HudLayer(vm: SinkingMineViewModel, sprites: Sprites, reducedMotion: 
     }
 }
 
-/** Dimmed shaft with Resume and Quit. A tap anywhere else also resumes. */
-@Composable
-private fun PauseScreen(palette: MinePalette, onResume: () -> Unit, onQuit: () -> Unit) {
-    Column(
-        Modifier
-            .fillMaxSize()
-            .background(palette.world.copy(alpha = 0.78f))
-            .clickable(
-                interactionSource = remember { MutableInteractionSource() },
-                indication = null,
-                onClick = onResume,
-            )
-            .safeDrawingPadding(),
-        horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.spacedBy(14.dp, Alignment.CenterVertically),
-    ) {
-        Text(
-            "PAUSED", color = palette.text, fontSize = 34.sp, fontWeight = FontWeight.Bold,
-            fontFamily = MineMono, letterSpacing = 7.sp,
-        )
-        Text(
-            "TAP TO RESUME", color = palette.textDisabled, fontSize = 12.sp,
-            fontFamily = MineMono, letterSpacing = 2.4.sp,
-        )
-        ArcadeButton("Resume", onResume)
-        ArcadeButton("Quit to picker", onQuit, tone = ArcadeButtonTone.Quiet)
-    }
-}
