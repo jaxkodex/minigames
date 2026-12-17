@@ -73,8 +73,8 @@ private fun PauseButton(label: String, onClick: () -> Unit, color: Color, modifi
     val shape = RoundedCornerShape(4.dp)
     Box(
         modifier
-            .widthIn(max = 240.dp)
-            .fillMaxWidth(0.66f)
+            .widthIn(max = 280.dp)
+            .fillMaxWidth(0.72f)
             .height(56.dp)
             .clip(shape)
             .border(2.dp, color, shape)
@@ -83,7 +83,7 @@ private fun PauseButton(label: String, onClick: () -> Unit, color: Color, modifi
     ) {
         Text(
             label, color = color, fontFamily = MineMono, fontWeight = FontWeight.Bold, fontSize = 15.sp,
-            letterSpacing = 2.9.sp,
+            letterSpacing = 2.4.sp, maxLines = 1, softWrap = false,
         )
     }
 }

@@ -79,7 +79,9 @@ private const val TIDE_TOP = 0.43f
 private const val GROUND_TINT = 0.06f
 private const val HAZARD_SUNK = 0.62f
 private const val MOTH_SHARE = 0.42f
-private const val DEAD_LIFT = 0.78f
+/** Where the dead Moth's middle sits under the top of the tide tile, as a share of its height. */
+private const val DEAD_SINK = -0.12f
+private const val DEAD_TILT = 70f
 private const val ROW_COUNT = 4
 
 private val BigNumber = TextStyle(
@@ -150,13 +152,15 @@ private fun SummaryScene(s: Sprites, modifier: Modifier = Modifier) {
         drawSprite(s.bg, 0f, top - bgH, size.width, bgH)
         drawRect(p.world.copy(alpha = 0.6f), size = Size(size.width, top))
         val hh = size.width * s.hazard.height / s.hazard.width
-        drawSprite(s.hazard, 0f, top - hh * HAZARD_SUNK, size.width, hh)
+        val hazardTop = top - hh * HAZARD_SUNK
         val m = size.width * MOTH_SHARE
-        // The dead pose lies on its side, so it sits low on the slime with its centre just above it.
-        val my = top - hh * HAZARD_SUNK - m * DEAD_LIFT + bob * m * 0.03f
-        rotate(bob * 4f, Offset(size.width * 0.5f + m / 2, my + m / 2)) {
-            drawSprite(s.dead, size.width * 0.5f, my, m, m)
+        // Tipped 70 degrees as the design's dead state, drawn before the tide so the slime covers its lower half.
+        val cx = size.width * 0.62f
+        val cy = hazardTop + hh * DEAD_SINK + bob * m * 0.03f
+        rotate(DEAD_TILT + bob * 4f, Offset(cx, cy)) {
+            drawSprite(s.dead, cx - m / 2, cy - m / 2, m, m)
         }
+        drawSprite(s.hazard, 0f, hazardTop, size.width, hh)
     }
 }
 
