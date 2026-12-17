@@ -23,7 +23,7 @@ class Sprites(
     val dash: ImageBitmap, val flipped: ImageBitmap, val dead: ImageBitmap,
     val platform: ImageBitmap, val wall: ImageBitmap, val hazard: ImageBitmap,
     val bg: ImageBitmap, val bgFlipped: ImageBitmap,
-    val iconGem: ImageBitmap, val iconGhost: ImageBitmap, val iconFlip: ImageBitmap, val iconPause: ImageBitmap,
+    val iconJump: ImageBitmap, val iconGhost: ImageBitmap, val iconFlip: ImageBitmap, val iconPause: ImageBitmap,
     val iconDash: ImageBitmap,
     val dashStreak: ImageBitmap, val dustPuff: ImageBitmap, val flipRing: ImageBitmap,
     val deathShards: ImageBitmap, val sparkle: ImageBitmap, val swirl: ImageBitmap,
@@ -44,8 +44,9 @@ fun rememberSprites(): Sprites {
     val j = ImageBitmap.imageResource(R.drawable.hazard_trim)
     val k = ImageBitmap.imageResource(R.drawable.bg_shaft)
     val l = ImageBitmap.imageResource(R.drawable.bg_shaft_flipped)
-    val icons = listOf(R.drawable.icon_gem, R.drawable.icon_ghost, R.drawable.icon_flip, R.drawable.icon_pause, R.drawable.icon_dash)
-        .map { ImageBitmap.imageResource(it) }
+    val icons = listOf(
+        R.drawable.icon_jump, R.drawable.icon_ghost, R.drawable.icon_flip, R.drawable.icon_pause, R.drawable.icon_dash,
+    ).map { ImageBitmap.imageResource(it) }
     val fx = listOf(
         R.drawable.vfx_dash_streak, R.drawable.vfx_dust_puff, R.drawable.vfx_flip_ring,
         R.drawable.vfx_death_shards, R.drawable.vfx_pickup_sparkle, R.drawable.vfx_spawn_swirl,

@@ -1,0 +1,57 @@
+package pe.net.libre.minigames.sinkingmine.ui
+
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ColorFilter
+import androidx.compose.ui.graphics.ColorMatrix
+import androidx.compose.ui.graphics.lerp
+
+/**
+ * What the renderer needs besides the world: the palette, the status bar height, and the colors
+ * and filters derived from the palette, built once so a frame allocates none of them.
+ */
+class MineStyle(val palette: MinePalette, val topInset: Float) {
+    /** The wall tile for spans without grip: grayscale at 0.75 brightness. */
+    val plainWall: ColorFilter = ColorFilter.colorMatrix(grayMatrix(PLAIN_WALL_BRIGHTNESS))
+
+    /** A dying ghost: its grayscale shading pulled toward the hazard color. */
+    val dyingGhost: ColorFilter = ColorFilter.colorMatrix(tintedGrayMatrix(palette.hazard))
+
+    val slimeDeep: Color = lerp(palette.hazard, palette.world, SLIME_DEEP_MIX)
+    val slimeDark: Color = lerp(palette.world, palette.hazard, SLIME_DARK_MIX)
+    val slimeBubble: Color = lerp(palette.hazard, palette.text, BUBBLE_MIX)
+
+    /** The pale triangles on the tide's edge during a surge. */
+    val chevron: Color = lerp(palette.hazard, palette.text, CHEVRON_MIX)
+
+    private fun grayMatrix(brightness: Float) = ColorMatrix(
+        floatArrayOf(
+            LUMA_R * brightness, LUMA_G * brightness, LUMA_B * brightness, 0f, 0f,
+            LUMA_R * brightness, LUMA_G * brightness, LUMA_B * brightness, 0f, 0f,
+            LUMA_R * brightness, LUMA_G * brightness, LUMA_B * brightness, 0f, 0f,
+            0f, 0f, 0f, 1f, 0f,
+        ),
+    )
+
+    /** Output is [color] times a mix of a flat floor and the source's luminance, so the shading survives. */
+    private fun tintedGrayMatrix(color: Color): ColorMatrix {
+        val floor = TINT_FLOOR
+        val k = 1f - floor
+        fun row(c: Float) = floatArrayOf(c * k * LUMA_R, c * k * LUMA_G, c * k * LUMA_B, 0f, c * floor * BYTE)
+        return ColorMatrix(
+            row(color.red) + row(color.green) + row(color.blue) + floatArrayOf(0f, 0f, 0f, 1f, 0f),
+        )
+    }
+
+    private companion object {
+        const val PLAIN_WALL_BRIGHTNESS = 0.75f
+        const val LUMA_R = 0.2126f
+        const val LUMA_G = 0.7152f
+        const val LUMA_B = 0.0722f
+        const val TINT_FLOOR = 0.35f
+        const val BYTE = 255f
+        const val SLIME_DEEP_MIX = 0.8f
+        const val SLIME_DARK_MIX = 0.08f
+        const val BUBBLE_MIX = 0.3f
+        const val CHEVRON_MIX = 0.75f
+    }
+}

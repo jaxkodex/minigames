@@ -54,8 +54,9 @@ its top edge, everything that kills is coral and striped. Dark only; the light m
 
 Colorblind palette: grip #0072B2, hazard white with black 45-degree stripes, surge line #E69F00,
 flip #CC79A7. Spacing 4, 8, 12, 16, 24, 32 dp, screen margin 24 dp. Type: JetBrains Mono for
-numbers and in-game text, Nunito for menus. In code the world maps to `Arcade.Ground`, text to
-`Arcade.Vector` and `Arcade.Dim`, and the cyan, amber, coral and violet go in a game-only palette.
+numbers and in-game text, Nunito for menus. In code the play screen reads every color from `MinePalette` (`ui/MinePalette.kt`), a game-only
+palette with the tokens above. `MinePalette.Colorblind` holds the replacements and is not wired to a setting yet.
+Fonts are in `ui/MineType.kt`: JetBrains Mono for numbers and in-game text, Nunito (variable font) for labels.
 
 ## Controls
 
@@ -65,11 +66,14 @@ One scheme, gestures only. The button layouts on the canvas's parked page are ou
   the thumb.
 - Right half: tap to jump, hold for a higher jump (about 200 ms, to tune). A tap while sliding on
   a wall is the wall jump, with a 120 ms input buffer.
-- Dash: a sideways flick on the right half, at least 600 dp/s, 1.2 s cooldown, about 160 ms long.
+- Dash: a sideways flick on the right half, at least 600 dp/s, 1.2 s cooldown, about 160 ms long. Speed comes
+  from the pointer's recent path (`FlickDetector`: any stretch of the last 100 ms that ends now, at least 24 ms
+  long, 16 dp of travel, sideways speed 1.5x the vertical), so a finger that rests and then flicks still dashes.
 - Flip: the only visible button, right edge, 520 dp from the top, 64 dp hit area.
 - Touch priority: a touch that starts on Flip or Pause belongs to the button, with an 8 dp dead
   margin. A drag that ends over a button does nothing. Pause fires on release.
-- Hints "MOVE" and "JUMP / DASH" show for the first three runs.
+- Hints "MOVE" and "JUMP / DASH" show for the first three runs. The run count is `runs` in the game's storage,
+  counted when a run starts.
 
 ## HUD
 
@@ -88,6 +92,10 @@ Kept in screen space; it never flips. Top 120 dp, center clear.
   and the gauge only warns once the tide gains on Moth. The
   numbers are `HAZARD_NEAR_SCREENS` and `HAZARD_DANGER_SCREENS` in `SinkingMineWorld`, and a test plays
   a climbing bot to check that all three states occur.
+- Gauge position (decided in code): the marker runs along the rail from the top (tide touching) to the
+  bottom (a third of a screen or more away), so the three states sit at about 0.3 and 0.7 of the rail. The
+  rail is at x 22 dp, 24 x 240 dp, 118 dp under the chips. The old red glow at the bottom edge is gone; the
+  gauge and the heartbeat haptic carry that warning.
 - Pause: 56 dp.
 
 ## World
@@ -105,6 +113,8 @@ Kept in screen space; it never flips. Top 120 dp, center clear.
   are grip on both sides. After that each block of 500 to 1400 units has grip on at least one side, so
   there is never a stretch with nothing to grab. Wall slide and wall jump work only beside a grip span.
   No route needs a wall: the path slabs are always reachable by jumping.
+- Drawing: grip spans are the notched amber tile, plain spans the same tile in grayscale at 0.75 brightness, cut
+  off at the wall's own edge so the notches that stick out are gone. A 2 dp amber line marks each end of a grip span.
 
 ## Gravity flip
 
@@ -115,7 +125,13 @@ slash and a dotted ring. The transition takes 260 ms: the button pulses 1.08x, M
 0.9 and mirrors (0 to 120 ms), a 14% violet tint fades in over the world only, 6 dp violet bars
 slide in at the top and bottom edges, the camera offset eases from 30% to 70% of the screen
 height (220 ms), and a 36 dp violet arrow pointing to the new "down" draws in (120 to 260 ms) and
-fades after 1.2 s. Moth settles with a spring (cubic-bezier .3, 1.4, .5, 1). While flipped,
+fades after 1.2 s. Moth settles with a spring (cubic-bezier .3, 1.4, .5, 1).
+
+**Camera offset not built.** The 30% to 70% ease was tried as a drawing-only shift of 15% of the view height.
+The rules' camera only goes up and the tide, the fall-out line and `hazardScreens` all measure against it, so
+the shift pushed the tide off the bottom of the screen in the one state where the player most needs it. A real
+change belongs in `followCamera` in the rules (a lower anchor while flipped), where the kill line and the
+gauge can follow. Left out until that is decided. While flipped,
 platform undersides get a 4 px violet lip and the top lips dim. The world never rotates. Orientation cue: Moth's gem and eye stay on
 the "up" side. The hazard gauge marker stays at the bottom.
 
@@ -132,6 +148,10 @@ A faded echo of Moth, derived from the idle sprite, never a threat. Grayscale id
 screen; past that the farthest fade out over 300 ms. Death in the tide: coral tint at 50%, sinks
 12 dp and flattens to 70% (0 to 400 ms), dissolves to 8% with 5 drip lines (400 to 900 ms). The
 HUD counter ticks down with a pulse and a soft "blip", no haptic.
+
+In code (`GhostVisibility`, `RenderGhosts.kt`): a ghost being caught always takes one of the six slots, so its
+death is seen; the rest are the nearest to the camera centre. Dying ghosts are drawn over the tide, or the slime
+would hide the whole death. Moth, platforms and the tide still draw over living ghosts.
 
 ## Motion and feedback
 
@@ -163,36 +183,36 @@ reduced motion; haptics and sound have their own toggles and are never the only 
   tap, and Menu. Moth lies half-submerged in the tide over the full shaft background.
 - Picker card: shaft, a platform, Moth idle and the hazard strip.
 
-## Where the code differs (as of 17 Dec 2026, updated after the rules pass)
+## Where the code differs (as of 17 Dec 2026, updated after the play-screen pass)
 
 Checked against the code in `games/sinkingmine`. Decide each one: change the code, or update
-the design to match. "Done" rows were finished in the rules pass (piece A of five); UI-side work
-that still needs doing is named in the row.
+the design to match. "Done" rows were finished in the rules pass (piece A of five) or the play-screen
+pass (piece B); work that still needs doing is named in the row.
 
 | Design | Code | Kind |
 |---|---|---|
-| Ghosts are atmosphere runners with a "ghosts left" counter | Done in the rules: 14 AI climbers, no pickup, no rescue, score is height. Drawing is a stopgap (grayscale idle at 20%); the ghost spec visuals are still to do | rules done, visuals missing |
+| Ghosts are atmosphere runners with a "ghosts left" counter | Done: 14 AI climbers, grayscale idle (jump pose while hopping) at 20%, 12% near Moth, at most 6 drawn with 300 ms fades, coral sinking death with drips | done |
 | Gems not in the design | Done: gems, gem score and the gem counter are gone | done |
-| Flip: 3 charges, HUD pips | Done in the rules: 3 charges, +1 per 100 m, free return, 0.67 s lockout. No pips yet | rules done, HUD missing |
-| Dash READY pill in the HUD, 1.2 s cooldown | Done in the rules: 72 steps cooldown, 10 step dash, ready event and cooldown fraction. No pill yet | rules done, HUD missing |
-| Hazard gauge on the left edge | Rules expose distance in screens and safe, near, danger (thresholds above). Still the red glow at the bottom | rules done, gauge missing |
-| Hazard warning and surge | Done in the rules: 2 s warning, 20 unit jump over 180 ms, then 1 s at double speed. No warning line, chevrons or shake yet | rules done, visuals missing |
-| Plain walls and GRIP walls | Done in the rules: spans of plain and grip, slide and wall jump only beside grip. Every wall is still drawn the same | rules done, visuals missing |
-| HUD counters: height, ghosts, time | Gems are gone and "ghosts left" shows, as a plain chip. Still labelled Depth, and no time | partly missing |
-| Flip transition: violet tint, edge bars, arrow, camera shift, violet undersides | Background crossfade and Moth unfold only | partly missing |
+| Flip: 3 charges, HUD pips | Done: 3 charges, +1 per 100 m, free return, 0.67 s lockout; three diamond pips in the HUD | done |
+| Dash READY pill in the HUD, 1.2 s cooldown | Done: pill with icon, refilling bar and READY or seconds left | done |
+| Hazard gauge on the left edge | Done: safe, near, danger markers that differ in size and shape, coral rail and "!" in danger. The bottom red glow is removed | done |
+| Hazard warning and surge | Done: dashed amber line pulsing at 1 Hz (solid at 2 Hz in the last 0.5 s), solid top line, gauge marker 1.3x with "!", chevrons during the jump and 0.4 s after. The shake and the ease-out-back jump are piece C | partly missing |
+| Plain walls and GRIP walls | Done: grip spans are the notched amber tile, plain spans grayscale at 0.75 without notches, amber lines at span ends | done |
+| HUD counters: height, ghosts, time | Height and ghosts chips as in frame 01. The time chip from the component sheet is not in the HUD frame and is not drawn | done |
+| Flip transition: violet tint, edge bars, arrow, camera shift, violet undersides | Tint, edge bars, arrow, violet undersides with dimmed top lips are done. The camera shift was tried and left out (see Gravity flip). Timings are piece C | partly missing |
 | Motion haptics: dash click, wall-jump tick, death long buzz | Dash click and fall, wall-jump click, death double thud. The new events (ghost lost, flip regained, dash ready, warning, surge) have no haptic | tuning |
 | Dash trail: 3 copies | 6 copies | tuning |
 | Screen shake under 4 dp | Up to 20 world units, about 10 dp | over the design limit |
 | Run summary cause line | The rules record whether Moth died beside a grip span and its number (`deathBesideGrip`, `deathGripOrdinal`). The text is still the generic line | rules done, text missing |
-| Stick 24 dp dead zone, 56 dp radius | 18 dp and 52 dp | tuning |
-| Dash flick at least 600 dp/s | 56 dp within 220 ms, about 255 dp/s | tuning |
-| Flip button 520 dp from the top | Bottom-right corner | layout |
-| Pause 56 dp | 48 dp | layout |
+| Stick 24 dp dead zone, 56 dp radius | Done | done |
+| Dash flick at least 600 dp/s | Done: speed from the pointer path, 16 dp minimum travel | done |
+| Flip button 520 dp from the top | Done: 64 dp, centre at 65% of the screen height, 14 dp from the right edge, with buttons-win touch priority | done |
+| Pause 56 dp | Done: 56 dp, fires on release inside its area, 8 dp dead margin | done |
 | Flip haptic: double tick | Spin effect | tuning |
-| Fonts JetBrains Mono and Nunito | System monospace | missing |
-| Violet #B58CFF, coral #FF4D6D | #B48CFF, #FF6B8A | small drift |
+| Fonts JetBrains Mono and Nunito | Done on the play screen. The menu, summary and pause screens still use the system fonts | partly missing |
+| Violet #B58CFF, coral #FF4D6D | Done in `MinePalette`. The menu and summary screens still use their own literals | partly missing |
 | Menu: Daily shaft, Settings, How to play | Play and Picker only | missing |
-| Onboarding, 4 steps and hints | None | missing |
+| Onboarding, 4 steps and hints | The "MOVE" and "JUMP / DASH" hints show for the first 3 runs. The 4-step onboarding is still missing | partly missing |
 | Settings screen | None, so no way to turn off haptics | missing |
 | Reduced motion and colorblind modes | None | missing |
 | Sound | None | missing |

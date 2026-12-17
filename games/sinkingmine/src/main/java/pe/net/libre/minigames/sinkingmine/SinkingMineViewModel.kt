@@ -6,6 +6,7 @@ import androidx.compose.runtime.setValue
 import androidx.lifecycle.ViewModel
 import pe.net.libre.minigames.core.engine.FixedStepLoop
 import pe.net.libre.minigames.sinkingmine.data.Store
+import pe.net.libre.minigames.sinkingmine.fx.MineCues
 import pe.net.libre.minigames.sinkingmine.fx.MineFx
 import pe.net.libre.minigames.sinkingmine.logic.EventKind
 import pe.net.libre.minigames.sinkingmine.logic.MineEvent
@@ -25,7 +26,19 @@ interface MineFeedback {
 }
 
 /** What the HUD shows. A new value is published only when one of these changes. */
-data class Hud(val meters: Int, val ghostsLeft: Int, val flipReady: Boolean, val dashReady: Boolean)
+data class Hud(
+    val meters: Int,
+    val ghostsLeft: Int,
+    val flipCharges: Int,
+    /** Upside down. Coming back costs nothing, so the flip button stays usable with no charges. */
+    val flipped: Boolean,
+    val canFlip: Boolean,
+    /** 1 just after a flip, 0 when the next one is allowed. */
+    val flipLockout: Float,
+    val dashReady: Boolean,
+    /** 1 just after a dash, 0 when the next one is allowed. */
+    val dashCooldown: Float,
+)
 
 /** A finished run. [rank] is its place on the board, 0 for a new high score, null if it didn't place. */
 data class RunResult(
@@ -54,6 +67,9 @@ class SinkingMineViewModel(private val store: Store) : ViewModel() {
     /** Steps left in which the rules stand still, so a hit lands with weight. */
     private var hitstop = 0
 
+    /** Ghost visibility and the flip arrow: drawing state that the rules never read. */
+    val cues = MineCues()
+
     var feedback: MineFeedback? = null
     private var beatIn = 0
 
@@ -70,6 +86,10 @@ class SinkingMineViewModel(private val store: Store) : ViewModel() {
     var result by mutableStateOf<RunResult?>(null)
         private set
 
+    /** True during the first [Store.HINT_RUNS] runs on this device. */
+    var showHints by mutableStateOf(false)
+        private set
+
     val best: Long? get() = store.best
 
     // Taps can start and end between two steps, so a press stays visible for one step after release.
@@ -81,7 +101,12 @@ class SinkingMineViewModel(private val store: Store) : ViewModel() {
     val running: Boolean get() = started && !paused && result == null
 
     fun start() {
+        if (!started) beginRun()
         started = true
+    }
+
+    private fun beginRun() {
+        showHints = Store.showHints(store.noteRunStarted())
     }
 
     fun setViewHeight(units: Float) {
@@ -97,7 +122,9 @@ class SinkingMineViewModel(private val store: Store) : ViewModel() {
         hud = hudOf(world)
         result = null
         paused = false
+        cues.reset()
         started = autoStart
+        if (autoStart) beginRun()
         releaseControls()
     }
 
@@ -126,10 +153,12 @@ class SinkingMineViewModel(private val store: Store) : ViewModel() {
                     hitstop = DEATH_HITSTOP
                     releaseControls()
                 }
+                EventKind.FLIP -> cues.flipArrow.onFlip(world.gravity)
                 else -> Unit
             }
         }
         fx.step(world)
+        stepCues(world)
         heartbeat()
         pulseFlip = false
         pulseDash = false
@@ -141,6 +170,11 @@ class SinkingMineViewModel(private val store: Store) : ViewModel() {
         flipFade += (target - flipFade).coerceIn(-1f / FADE_STEPS, 1f / FADE_STEPS)
         val now = hudOf(world)
         if (now != hud) hud = now
+    }
+
+    private fun stepCues(w: SinkingMineWorld) {
+        cues.flipArrow.step()
+        cues.ghosts.step(w.ghosts, w.cameraY + w.viewHeight / 2f, w.viewHeight / 2f)
     }
 
     /** Beats faster as the slime closes in. Silent while it's out of [SinkingMineWorld.DANGER_GAP]. */
@@ -213,7 +247,16 @@ class SinkingMineViewModel(private val store: Store) : ViewModel() {
         releaseJumpAfterStep = false
     }
 
-    private fun hudOf(w: SinkingMineWorld) = Hud(w.heightMeters, w.ghostsLeft, w.canFlip, w.dashReady)
+    private fun hudOf(w: SinkingMineWorld) = Hud(
+        meters = w.heightMeters,
+        ghostsLeft = w.ghostsLeft,
+        flipCharges = w.flipCharges,
+        flipped = w.gravity < 0,
+        canFlip = w.canFlip,
+        flipLockout = w.flipLockout,
+        dashReady = w.dashReady,
+        dashCooldown = w.dashCooldownFraction,
+    )
 
     companion object {
         const val FADE_STEPS = 15

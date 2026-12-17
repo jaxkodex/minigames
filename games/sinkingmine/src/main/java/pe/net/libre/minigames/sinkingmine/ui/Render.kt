@@ -11,59 +11,48 @@ import androidx.compose.ui.graphics.drawscope.rotate
 import androidx.compose.ui.graphics.drawscope.scale
 import androidx.compose.ui.graphics.drawscope.translate
 import androidx.compose.ui.unit.dp
+import pe.net.libre.minigames.sinkingmine.fx.MineCues
 import pe.net.libre.minigames.sinkingmine.fx.MineFx
 import pe.net.libre.minigames.sinkingmine.logic.Phase
-import pe.net.libre.minigames.sinkingmine.logic.GhostState
 import pe.net.libre.minigames.sinkingmine.logic.Platform
 import pe.net.libre.minigames.sinkingmine.logic.PlatformKind
 import pe.net.libre.minigames.sinkingmine.logic.SinkingMineWorld
 import pe.net.libre.minigames.sinkingmine.logic.SparkKind
 import kotlin.math.PI
 import kotlin.math.abs
-import kotlin.math.ceil
 import kotlin.math.cos
-import kotlin.math.floor
-import kotlin.math.hypot
 import kotlin.math.min
 import kotlin.math.sin
 
-val GhostColor = Color(0xFFD9D2FF)
-private val SlimeDeep = Color(0xFF3A0B1A)
-private val SlimeBubble = Color(0xFFFF8A8A)
-private val TrailColor = Color(0xFF7DF9FF)
-private val DangerColor = Color(0xFFFF3B5C)
-private val DeathFlash = Color(0xFFFF3B5C)
-
-/**
- * World-to-screen mapping for one frame. World y grows upward, screen y downward.
- * [a] is how far this frame sits between the last two steps; moving things blend by it.
- */
-private class View(val world: SinkingMineWorld, val fx: MineFx, val a: Float, val width: Float, val height: Float) {
-    val scale = width / SinkingMineWorld.WIDTH
-    val cam = lerp(world.prevCameraY, world.cameraY, a) + fx.shakeY()
-    val shakeX = fx.shakeX() * scale
-    fun sx(wx: Float) = wx * scale
-    fun sy(wy: Float) = (cam + world.viewHeight - wy) * scale
-}
-
-private fun lerp(from: Float, to: Float, t: Float) = from + (to - from) * t
-
 /** The shaft is [SinkingMineWorld.WIDTH] units wide and fills the canvas width. */
-fun DrawScope.drawMine(world: SinkingMineWorld, fx: MineFx, alpha: Float, sprites: Sprites, flipFade: Float) {
-    val v = View(world, fx, alpha.coerceIn(0f, 1f), size.width, size.height)
+fun DrawScope.drawMine(
+    world: SinkingMineWorld,
+    fx: MineFx,
+    cues: MineCues,
+    alpha: Float,
+    sprites: Sprites,
+    style: MineStyle,
+    flipFade: Float,
+) {
+    val flip = easeInOut(flipFade)
+    val v = View(world, fx, alpha.coerceIn(0f, 1f), size.width, size.height, density)
     // The far background doesn't shake, so the shake never shows an empty edge.
     drawBackground(v, sprites, flipFade)
     translate(left = v.shakeX) {
-        drawWalls(v, sprites)
-        for (p in world.platforms) drawPlatform(v, sprites, p)
-        drawGhosts(v, sprites)
-        drawHazard(v, sprites)
-        drawTrail(v, sprites)
+        drawWalls(v, sprites, style)
+        drawGhosts(v, sprites, style, cues.ghosts, dying = false)
+        for (p in world.platforms) drawPlatform(v, sprites, style, p, flip)
+        drawHazard(v, sprites, style)
+        drawGhosts(v, sprites, style, cues.ghosts, dying = true)
+        drawTrail(v, sprites, style)
         drawPlayer(v, sprites)
         drawSparks(v, sprites)
+        drawFlipArrow(v, style, cues.flipArrow)
     }
-    drawDanger(v)
-    drawFlash(fx)
+    // Over the world, under the HUD.
+    drawFlipOverlay(v, style, flip)
+    drawFlash(fx, style)
+    drawGauge(v, style)
 }
 
 private fun DrawScope.drawBackground(v: View, s: Sprites, fade: Float) {
@@ -82,24 +71,7 @@ private fun DrawScope.drawLoop(v: View, image: ImageBitmap, alpha: Float) {
     }
 }
 
-private fun DrawScope.drawWalls(v: View, s: Sprites) {
-    val tw = SinkingMineWorld.WALL * WALL_DRAW * v.scale
-    val tileWorld = SinkingMineWorld.WALL * WALL_DRAW * s.wall.height / s.wall.width
-    val first = floor(v.cam / tileWorld).toInt()
-    val last = ceil((v.cam + v.world.viewHeight) / tileWorld).toInt()
-    for (k in first..last) {
-        val top = v.sy((k + 1) * tileWorld)
-        drawSprite(s.wall, 0f, top, tw, tileWorld * v.scale + 1f)
-    }
-    // Notches face right as drawn, so the right wall is the mirror image.
-    scale(-1f, 1f, pivot = Offset(v.width / 2f, 0f)) {
-        for (k in first..last) {
-            drawSprite(s.wall, 0f, v.sy((k + 1) * tileWorld), tw, tileWorld * v.scale + 1f)
-        }
-    }
-}
-
-private fun DrawScope.drawPlatform(v: View, s: Sprites, p: Platform) {
+private fun DrawScope.drawPlatform(v: View, s: Sprites, style: MineStyle, p: Platform, flip: Float) {
     val w = p.width * v.scale
     // Every slab is drawn at the same thickness, so the art's top face sits on the walking
     // surface and its bottom edge on the underside the flipped moth walks on.
@@ -117,6 +89,7 @@ private fun DrawScope.drawPlatform(v: View, s: Sprites, p: Platform) {
     }
     if (!p.broken) {
         drawSprite(s.platform, left, top, w, h, alpha)
+        if (flip > 0f) drawFlippedLips(v, style, left, top, w, top + lip * v.scale, flip)
         return
     }
     // A broken slab tips over as it falls, away from the middle of the shaft.
@@ -125,28 +98,7 @@ private fun DrawScope.drawPlatform(v: View, s: Sprites, p: Platform) {
     rotate(tip, Offset(left + w / 2f, top + h / 2f)) { drawSprite(s.platform, left, top, w, h, alpha) }
 }
 
-/**
- * Stopgap: ghosts are the idle sprite in grayscale at 20% opacity, 8% while dying. The ghost
- * pass replaces this with the full treatment.
- */
-private fun DrawScope.drawGhosts(v: View, s: Sprites) {
-    val h = PLAYER_DRAW * v.scale
-    for (g in v.world.ghosts) {
-        val cx = v.sx(lerp(g.prevX, g.x, v.a))
-        val feet = v.sy(lerp(g.prevY, g.y, v.a) + pictureLift(FOOT_PAD) + SinkingMineWorld.HEIGHT / 2f)
-        val alpha = if (g.state == GhostState.DYING) {
-            GHOST_ALPHA + (GHOST_DYING_ALPHA - GHOST_ALPHA) * g.dyingProgress
-        } else {
-            GHOST_ALPHA
-        }
-        val pic = Offset(cx, feet)
-        scale(if (g.facing < 0) -1f else 1f, 1f, pivot = pic) {
-            drawSprite(s.idle, cx - h / 2, feet - h / 2, h, h, alpha, Grayscale)
-        }
-    }
-}
-
-private fun DrawScope.drawHazard(v: View, s: Sprites) {
+private fun DrawScope.drawHazard(v: View, s: Sprites, style: MineStyle) {
     val w = v.world
     val tileW = 540f * v.scale
     val tileH = tileW * s.hazard.height / s.hazard.width
@@ -154,7 +106,7 @@ private fun DrawScope.drawHazard(v: View, s: Sprites) {
     val body = top + tileH * 0.85f
     if (body < v.height) {
         drawRect(
-            Brush.verticalGradient(listOf(SlimeDeep, Color(0xFF14040B)), startY = body, endY = v.height),
+            Brush.verticalGradient(listOf(style.slimeDeep, style.slimeDark), startY = body, endY = v.height),
             topLeft = Offset(-v.shakeX, body),
             size = Size(v.width + abs(v.shakeX) * 2, v.height - body),
         )
@@ -166,8 +118,12 @@ private fun DrawScope.drawHazard(v: View, s: Sprites) {
         val phase = ((w.steps * 0.8f + i * 37f) % 90f) / 90f
         val bx = ((i * 97 + 40) % 640 + 40) * v.scale
         val by = top + tileH * 0.35f - phase * 70f * v.scale
-        drawCircle(SlimeBubble.copy(alpha = (1f - phase) * 0.8f), (3f + i % 3 * 2f) * v.scale, Offset(bx, by))
+        drawCircle(style.slimeBubble.copy(alpha = (1f - phase) * 0.8f), (3f + i % 3 * 2f) * v.scale, Offset(bx, by))
     }
+    // The visible edge of the slime sits a little below the top of its picture.
+    val edge = top + SURFACE_INSET * v.dp
+    drawSurgeWarning(v, style, edge)
+    drawSurgeChevrons(v, style, edge)
 }
 
 private fun DrawScope.drawSurface(
@@ -188,7 +144,7 @@ private fun DrawScope.drawSurface(
 }
 
 /** Fading cyan copies of the moth along a dash. */
-private fun DrawScope.drawTrail(v: View, s: Sprites) {
+private fun DrawScope.drawTrail(v: View, s: Sprites, style: MineStyle) {
     val h = PLAYER_DRAW * v.scale
     val wide = h * s.dash.width / s.dash.height
     for (p in v.fx.trail) {
@@ -197,7 +153,7 @@ private fun DrawScope.drawTrail(v: View, s: Sprites) {
         val cx = v.sx(p.x)
         val cy = v.sy(p.y + p.gravity * pictureLift(FOOT_PAD))
         scale(if (p.facing < 0) -1f else 1f, 1f, pivot = Offset(cx, cy)) {
-            drawSprite(s.dash, cx - wide / 2, cy - h / 2, wide, h, f * 0.45f, tint(TrailColor), BlendMode.Plus)
+            drawSprite(s.dash, cx - wide / 2, cy - h / 2, wide, h, f * 0.45f, tint(style.palette.cyan), BlendMode.Plus)
         }
     }
 }
@@ -226,7 +182,7 @@ private fun footPad(sprite: ImageBitmap, s: Sprites) = if (sprite === s.flipped)
  * the head. The picture is much taller than the hitbox, so centring it on the hitbox would sink
  * the feet into the slab.
  */
-private fun pictureLift(pad: Float) = PLAYER_DRAW / 2f - PLAYER_DRAW * pad - SinkingMineWorld.HEIGHT / 2f
+internal fun pictureLift(pad: Float) = PLAYER_DRAW / 2f - PLAYER_DRAW * pad - SinkingMineWorld.HEIGHT / 2f
 
 /** Where the middle of the picture is on screen: the death fall, or the blended position plus the run bob. */
 private fun pictureCentre(v: View, pad: Float, dead: Boolean): Offset {
@@ -299,25 +255,9 @@ private fun DrawScope.drawSparks(v: View, s: Sprites) {
     }
 }
 
-/** A red glow from the bottom edge that pulses harder as the slime closes in. */
-private fun DrawScope.drawDanger(v: View) {
-    val w = v.world
-    if (v.fx.dying || w.phase != Phase.PLAYING) return
-    val danger = w.danger
-    if (danger <= 0f) return
-    val pulse = 0.7f + 0.3f * sin(v.fx.t * (0.12f + danger * 0.18f))
-    val top = v.height * 0.55f
-    val glow = DangerColor.copy(alpha = danger * pulse * 0.4f)
-    drawRect(
-        Brush.verticalGradient(listOf(Color.Transparent, glow), startY = top, endY = v.height),
-        topLeft = Offset(0f, top),
-        size = Size(v.width, v.height - top),
-    )
-}
-
-private fun DrawScope.drawFlash(fx: MineFx) {
+private fun DrawScope.drawFlash(fx: MineFx, style: MineStyle) {
     if (fx.flash <= 0f) return
-    drawRect(DeathFlash.copy(alpha = fx.flash * 0.4f))
+    drawRect(style.palette.hazard.copy(alpha = fx.flash * 0.4f))
 }
 
 /** Vertical scale from -1 to 1 over a flip. Never exactly 0, which would collapse the drawing. */
@@ -326,33 +266,19 @@ private fun unfold(t: Float): Float {
     return if (abs(y) < 0.05f) 0.05f else y
 }
 
-private fun easeOutCubic(t: Float): Float {
-    val u = 1f - t
-    return 1f - u * u * u
-}
-
-/** Overshoots a little past 1 and settles back. */
-private fun easeOutBack(t: Float): Float {
-    val c = 1.7f
-    val u = t - 1f
-    return 1f + (c + 1f) * u * u * u + c * u * u
-}
-
+private const val SURFACE_INSET = 10f
 private const val PARALLAX = 0.33f
-private const val WALL_DRAW = 1.3f
-private const val PLAYER_DRAW = 150f
+internal const val PLAYER_DRAW = 150f
 private const val SPAWN_STEPS = 40
 private const val BUBBLES = 9
 
 // Measured from the art: the moth's feet are on row 242 of 256, the flipped pose's on row 19.
-private const val FOOT_PAD = 14f / 256f
+internal const val FOOT_PAD = 14f / 256f
 private const val FLIPPED_FOOT_PAD = 19f / 256f
 
 // Measured from platform_trim.png: the walking line on the top face, and the bottom edge.
-private const val SLAB_TOP_ROW = 20f
+internal const val SLAB_TOP_ROW = 20f
 private const val SLAB_BOTTOM_ROW = 120f
 private const val FLIP_WOBBLE = 22f
 private const val BREAK_TIP = 0.04f
 private const val BREAK_TIP_MAX = 35f
-private const val GHOST_ALPHA = 0.2f
-private const val GHOST_DYING_ALPHA = 0.08f
