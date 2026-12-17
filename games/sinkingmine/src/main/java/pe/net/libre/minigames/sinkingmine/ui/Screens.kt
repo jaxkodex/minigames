@@ -29,6 +29,7 @@ import pe.net.libre.minigames.core.ui.components.ArcadeButton
 import pe.net.libre.minigames.core.ui.components.ArcadeButtonTone
 import pe.net.libre.minigames.core.ui.theme.Arcade
 import pe.net.libre.minigames.sinkingmine.RunResult
+import pe.net.libre.minigames.sinkingmine.logic.GhostPack
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.shape.CircleShape
@@ -156,7 +157,7 @@ fun GameOverScreen(result: RunResult, onPlayAgain: () -> Unit, onQuit: () -> Uni
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 StatRow("Best", "$best m", if (result.rank == 0 && gain(result) > 0) "+${gain(result)}" else null)
                 StatRow("Time", "%d:%02d".format(result.seconds / 60, result.seconds % 60))
-                StatRow("Gems", "${result.gems}")
+                StatRow("Ghosts outlasted", "${result.ghostsOutlasted} / ${GhostPack.GHOST_COUNT}")
                 StatRow("Flips used", "${result.flips}")
             }
             Spacer(Modifier.height(36.dp))

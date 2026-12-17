@@ -13,7 +13,7 @@ import kotlin.math.sin
 
 /**
  * Animation state that sits on top of the rules: squash and stretch, lean, run bob, the flip spin,
- * dash afterimages, screen shake, flashes and the death fall. It reads the world and its events,
+ * dash afterimages, screen shake, flashes and the death timer. It reads the world and its events,
  * and the world never reads it back. Advance it once per simulation step.
  */
 class MineFx {
@@ -63,9 +63,7 @@ class MineFx {
     val trail = Array(TRAIL) { TrailPoint() }
     private var trailHead = 0
 
-    val pops = ArrayList<Pop>()
-
-    // Death fall, in world units.
+    // Where Moth died, in world units. A later pass rebuilds the death sequence on top of these.
     var dying = false
         private set
     var deathX = 0f
@@ -74,8 +72,6 @@ class MineFx {
         private set
     var deathSpin = 0f
         private set
-    private var deathVx = 0f
-    private var deathVy = 0f
     private var deathSteps = 0
 
     val deathDone: Boolean get() = dying && deathSteps >= DEATH_STEPS
@@ -99,16 +95,14 @@ class MineFx {
                 kick(JUMP_STRETCH * 0.6f)
                 shake(0.15f)
             }
-            EventKind.GEM -> pops += Pop(PopKind.GEM, e.x, e.y, GEM_POP_STEPS)
-            EventKind.GHOST -> pops += Pop(PopKind.GHOST, e.x, e.y, GEM_POP_STEPS)
-            EventKind.RESCUE -> {
-                pops += Pop(PopKind.RESCUE, e.x, e.y, RESCUE_POP_STEPS)
-                shake(0.6f)
-                flashKind = FlashKind.RESCUE
-                flash = 0.45f
-                kick(JUMP_STRETCH)
-            }
             EventKind.DEATH -> die(world)
+            // Later pieces give these motion. The rules and the HUD already read them.
+            EventKind.GHOST_LOST,
+            EventKind.FLIP_REGAINED,
+            EventKind.DASH_READY,
+            EventKind.SURGE_WARNING,
+            EventKind.SURGE,
+            -> Unit
         }
     }
 
@@ -125,8 +119,6 @@ class MineFx {
         dying = true
         deathX = world.x
         deathY = world.centerY
-        deathVx = -world.facing * DEATH_DRIFT
-        deathVy = DEATH_POP
         deathSpin = 0f
         deathSteps = 0
         trail.forEach { it.age = TRAIL }
@@ -156,10 +148,8 @@ class MineFx {
         flash = (flash - FLASH_DECAY).coerceAtLeast(0f)
         if (flip > 0f) flip = (flip - 1f / FLIP_STEPS).coerceAtLeast(0f)
         trail.forEach { it.age++ }
-        val pi = pops.iterator()
-        while (pi.hasNext()) if (--pi.next().life <= 0) pi.remove()
         if (dying) {
-            fall()
+            deathSteps++
             return
         }
         pose(world)
@@ -205,27 +195,15 @@ class MineFx {
         tilt += (target * w.gravity - tilt) * TILT_EASE
     }
 
-    private fun fall() {
-        deathSteps++
-        deathVy -= SinkingMineWorld.GRAVITY * DEATH_GRAVITY * DT
-        deathX += deathVx * DT
-        deathY += deathVy * DT
-        deathSpin += -deathVx.signNonZero() * DEATH_SPIN
-    }
-
     /** Camera offset in world units for this step. */
     fun shakeX(): Float = shakeAmp() * (sin(t * 2.13f) * 0.6f + sin(t * 3.71f + 1.1f) * 0.4f)
     fun shakeY(): Float = shakeAmp() * (sin(t * 2.77f + 0.4f) * 0.6f + sin(t * 4.33f + 2.3f) * 0.4f)
     private fun shakeAmp() = trauma * trauma * SHAKE_MAX
 
-    private fun Float.signNonZero() = if (this < 0f) -1f else 1f
-
     companion object {
         const val TRAIL = 6
         const val DEATH_STEPS = 72
         const val FLIP_STEPS = 12
-        const val GEM_POP_STEPS = 24
-        const val RESCUE_POP_STEPS = 36
 
         private const val WIDE_PER_TALL = 0.6f
         private const val SPRING_K = 520f
@@ -254,11 +232,6 @@ class MineFx {
         private const val SHAKE_MAX = 20f
         private const val TRAUMA_DECAY = 0.03f
         private const val FLASH_DECAY = 0.05f
-
-        private const val DEATH_POP = 1100f
-        private const val DEATH_DRIFT = 140f
-        private const val DEATH_GRAVITY = 0.8f
-        private const val DEATH_SPIN = 7f
     }
 }
 
@@ -272,14 +245,4 @@ class TrailPoint {
     var age = MineFx.TRAIL
 }
 
-enum class PopKind { GEM, GHOST, RESCUE }
-
-/** A short burst at a world point: a collected gem, a ghost picked up or spent. */
-class Pop(val kind: PopKind, val x: Float, val y: Float, val maxLife: Int) {
-    var life = maxLife
-
-    /** 0 when it appears, 1 when it's gone. */
-    val progress: Float get() = 1f - life / maxLife.toFloat()
-}
-
-enum class FlashKind { DEATH, RESCUE }
+enum class FlashKind { DEATH }

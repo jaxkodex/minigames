@@ -55,10 +55,14 @@ class MineHaptics(context: Context) : MineFeedback {
             EventKind.LAND -> land(e.power)
             EventKind.DASH -> play(MEDIUM) { click(0.7f).fall(0.5f) }
             EventKind.FLIP -> play(MEDIUM) { spin(0.7f) }
-            EventKind.GEM -> play(LIGHT) { tick(0.7f).tick(0.4f, delay = 45) }
-            EventKind.GHOST -> play(MEDIUM) { rise(0.8f) }
-            EventKind.RESCUE -> play(STRONG, holdMs = 260) { thud(1f).rise(0.9f, delay = 60) }
             EventKind.DEATH -> play(STRONG, holdMs = 400) { thud(1f).thud(0.7f, delay = 90).lowTick(0.5f, delay = 120) }
+            // No haptic yet. The motion and haptics piece adds them.
+            EventKind.GHOST_LOST,
+            EventKind.FLIP_REGAINED,
+            EventKind.DASH_READY,
+            EventKind.SURGE_WARNING,
+            EventKind.SURGE,
+            -> Unit
         }
     }
 

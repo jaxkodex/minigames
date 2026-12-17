@@ -25,12 +25,12 @@ interface MineFeedback {
 }
 
 /** What the HUD shows. A new value is published only when one of these changes. */
-data class Hud(val meters: Int, val gems: Int, val ghosts: Int, val flipReady: Boolean, val dashReady: Boolean)
+data class Hud(val meters: Int, val ghostsLeft: Int, val flipReady: Boolean, val dashReady: Boolean)
 
 /** A finished run. [rank] is its place on the board, 0 for a new high score, null if it didn't place. */
 data class RunResult(
     val meters: Int,
-    val gems: Int,
+    val ghostsOutlasted: Int,
     val flips: Int,
     val seconds: Int,
     val rank: Int?,
@@ -126,7 +126,6 @@ class SinkingMineViewModel(private val store: Store) : ViewModel() {
                     hitstop = DEATH_HITSTOP
                     releaseControls()
                 }
-                EventKind.RESCUE -> hitstop = RESCUE_HITSTOP
                 else -> Unit
             }
         }
@@ -161,7 +160,7 @@ class SinkingMineViewModel(private val store: Store) : ViewModel() {
         val previous = store.best?.toInt()
         val rank = store.record(world.heightMeters)
         result = RunResult(
-            world.heightMeters, world.gems, world.flips, (world.steps / 60).toInt(), rank, previous,
+            world.heightMeters, world.ghostsOutlasted, world.flips, (world.steps / 60).toInt(), rank, previous,
         )
         releaseControls()
     }
@@ -214,12 +213,11 @@ class SinkingMineViewModel(private val store: Store) : ViewModel() {
         releaseJumpAfterStep = false
     }
 
-    private fun hudOf(w: SinkingMineWorld) = Hud(w.heightMeters, w.gems, w.ghosts, w.flipReady, w.dashReady)
+    private fun hudOf(w: SinkingMineWorld) = Hud(w.heightMeters, w.ghostsLeft, w.canFlip, w.dashReady)
 
     companion object {
         const val FADE_STEPS = 15
         private const val DEATH_HITSTOP = 6
-        private const val RESCUE_HITSTOP = 5
 
         private const val BEAT_SLOW = 54
         private const val BEAT_FAST = 26

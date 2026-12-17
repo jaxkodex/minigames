@@ -7,7 +7,8 @@ import kotlin.random.Random
 /**
  * Builds the shaft one row at a time, from the floor up. Every row has a main slab the player can
  * always reach from the previous row's main slab, so a run is never blocked by bad luck. Extra slabs
- * and pickups are optional and may be crumbling.
+ * are optional and may be crumbling. The side walls are built alongside, as spans of plain wall
+ * and GRIP wall. No path ever needs a wall.
  */
 class LevelGenerator(seed: Long) {
     private val random = Random(seed)
@@ -20,16 +21,64 @@ class LevelGenerator(seed: Long) {
     private var lastWidth = SinkingMineWorld.WIDTH
     private var lastReach = 0f
 
-    /** Height at or above which the next path slab carries a ghost. */
-    var nextGhostY = between(FIRST_GHOST_MIN, FIRST_GHOST_MAX)
-        private set
+    // Walls get their own random numbers, so they never change where the slabs go.
+    private val wallRandom = Random(seed xor WALL_SEED)
 
-    /** Appends rows until the shaft is built up to [top]. */
-    fun fill(top: Float, platforms: MutableList<Platform>, pickups: MutableList<Pickup>) {
-        while (nextRowY < top) addRow(platforms, pickups)
+    /** Left and right wall spans from the bottom up. Together they cover the shaft up to [wallTop]. */
+    val leftSpans = ArrayList<WallSpan>()
+    val rightSpans = ArrayList<WallSpan>()
+
+    /** Height up to which both walls are built. */
+    var wallTop = 0f
+        private set
+    private var lastPattern = WallPattern.BOTH_GRIP
+    private var leftGrips = 0
+    private var rightGrips = 0
+
+    /** Appends rows and wall spans until the shaft is built up to [top]. */
+    fun fill(top: Float, platforms: MutableList<Platform>) {
+        while (nextRowY < top) addRow(platforms)
+        while (wallTop < top) addWallBlock()
     }
 
-    private fun addRow(platforms: MutableList<Platform>, pickups: MutableList<Pickup>) {
+    private enum class WallPattern { BOTH_GRIP, LEFT_PLAIN, RIGHT_PLAIN }
+
+    /**
+     * Adds one block of wall. The first is grip on both sides, [FIRST_GRIP_MIN] or more tall. After
+     * that each block has grip on at least one side and never repeats the last block's pattern, so
+     * plain spans stay one block long and there is always something to hold within a block's height.
+     */
+    private fun addWallBlock() {
+        val first = wallTop == 0f
+        val length = if (first) wallBetween(FIRST_GRIP_MIN, FIRST_GRIP_MAX) else wallBetween(SPAN_MIN, SPAN_MAX)
+        val pattern = if (first) {
+            WallPattern.BOTH_GRIP
+        } else {
+            WallPattern.entries.filter { it != lastPattern }.random(wallRandom)
+        }
+        val leftGrip = pattern != WallPattern.LEFT_PLAIN
+        val rightGrip = pattern != WallPattern.RIGHT_PLAIN
+        if (extend(leftSpans, leftGrip, length)) leftGrips++
+        if (extend(rightSpans, rightGrip, length)) rightGrips++
+        wallTop += length
+        lastPattern = pattern
+    }
+
+    /** Adds [length] of wall to one side and returns true if that starts a new grip span. */
+    private fun extend(spans: MutableList<WallSpan>, grip: Boolean, length: Float): Boolean {
+        val last = spans.lastOrNull()
+        if (last != null && last.grip == grip) {
+            last.y1 += length
+            return false
+        }
+        val ordinal = if (!grip) 0 else (if (spans === leftSpans) leftGrips else rightGrips) + 1
+        spans += WallSpan(wallTop, wallTop + length, grip, ordinal)
+        return grip
+    }
+
+    private fun wallBetween(lo: Float, hi: Float) = lo + wallRandom.nextFloat() * (hi - lo)
+
+    private fun addRow(platforms: MutableList<Platform>) {
         val difficulty = (nextRowY / RAMP_HEIGHT).coerceIn(0f, 1f)
         val gap = lerp(MIN_GAP, MAX_GAP, difficulty) + random.nextFloat() * 20f
         nextRowY += min(gap, MAX_GAP)
@@ -40,7 +89,6 @@ class LevelGenerator(seed: Long) {
         lastWidth = width
         lastReach = main.range
         if (random.nextFloat() < EXTRA_CHANCE) extraSlab(main, nextRowY, width, platforms)
-        addPickups(main, pickups)
     }
 
     private fun mainSlab(y: Float, width: Float, difficulty: Float): Platform {
@@ -98,20 +146,6 @@ class LevelGenerator(seed: Long) {
         platforms += Platform(left, y + (random.nextFloat() - 0.5f) * 60f, w, kind)
     }
 
-    private fun addPickups(main: Platform, pickups: MutableList<Pickup>) {
-        val x = main.anchorX + main.width / 2f
-        // Ghosts come on a schedule, not by chance, so every run gets its first one early and
-        // more as it climbs. A ghost takes the place of that row's gem.
-        if (main.y >= nextGhostY) {
-            pickups += Pickup(x, main.y + PICKUP_LIFT, PickupKind.GHOST)
-            nextGhostY = main.y + between(GHOST_EVERY_MIN, GHOST_EVERY_MAX)
-        } else if (random.nextFloat() < GEM_CHANCE) {
-            pickups += Pickup(x, main.y + PICKUP_LIFT, PickupKind.GEM)
-        }
-    }
-
-    private fun between(lo: Float, hi: Float) = lo + random.nextFloat() * (hi - lo)
-
     private fun lerp(a: Float, b: Float, t: Float) = a + (b - a) * t
 
     companion object {
@@ -139,14 +173,14 @@ class LevelGenerator(seed: Long) {
         const val MIN_MOVE_RANGE = 30f
         const val EXTRA_CHANCE = 0.45f
         const val MIN_SEPARATION = 40f
-        const val GEM_CHANCE = 0.35f
 
-        // Ghost schedule in world units (40 to a metre): the first between 25 and 45 m,
-        // then one every 60 to 90 m.
-        const val FIRST_GHOST_MIN = 25f * 40f
-        const val FIRST_GHOST_MAX = 45f * 40f
-        const val GHOST_EVERY_MIN = 60f * 40f
-        const val GHOST_EVERY_MAX = 90f * 40f
-        const val PICKUP_LIFT = 78f
+        /** Both walls are GRIP for the first stretch, so the first jumps teach the wall slide. */
+        const val FIRST_GRIP_MIN = 1200f
+        const val FIRST_GRIP_MAX = 1400f
+
+        /** Height of one wall block. A plain span is exactly one block. */
+        const val SPAN_MIN = 500f
+        const val SPAN_MAX = 1400f
+        private const val WALL_SEED = 0x6A1DL
     }
 }

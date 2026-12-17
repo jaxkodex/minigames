@@ -59,14 +59,7 @@ class Platform(
     }
 }
 
-enum class PickupKind { GEM, GHOST }
-
-/** A gem (score) or a ghost (one free rescue from the slime). */
-class Pickup(val x: Float, val y: Float, val kind: PickupKind) {
-    var taken = false
-}
-
-enum class SparkKind { DUST, GEM, DASH, SPLASH, FLIP }
+enum class SparkKind { DUST, DASH, SPLASH, FLIP }
 
 /** A cosmetic particle. The rules never read these. */
 class Spark(
@@ -81,7 +74,59 @@ class Spark(
 
 enum class Phase { PLAYING, GAME_OVER }
 
-enum class EventKind { JUMP, WALL_JUMP, LAND, DASH, FLIP, GEM, GHOST, RESCUE, DEATH }
+enum class EventKind {
+    JUMP,
+    WALL_JUMP,
+    LAND,
+    DASH,
+    FLIP,
+    DEATH,
+
+    /** A ghost was caught by the tide. Position is where it stood. */
+    GHOST_LOST,
+
+    /** A flip charge came back, at a multiple of 100 m. */
+    FLIP_REGAINED,
+
+    /** The dash cooldown ran out. */
+    DASH_READY,
+
+    /** A surge is 2.0 s away. */
+    SURGE_WARNING,
+
+    /** The tide starts its surge jump. */
+    SURGE,
+}
+
+/** Where the tide is in its surge cycle. */
+enum class SurgeStage {
+    /** Rising at its normal speed. */
+    IDLE,
+
+    /** Within 2.0 s of the next surge. */
+    WARNING,
+
+    /** Jumping up over 180 ms. */
+    JUMP,
+
+    /** Rising at double speed for about a second after the jump. */
+    BURST,
+}
+
+/** How close the tide is, for the gauge on the left edge. */
+enum class HazardState { SAFE, NEAR, DANGER }
+
+/**
+ * One stretch of a side wall. [y0] is the lower end and [y1] the upper one. A [grip] span lets Moth
+ * wall slide and wall jump. [ordinal] counts grip spans from the bottom on that side, starting at 1,
+ * and is 0 for a plain span.
+ */
+class WallSpan(val y0: Float, y1: Float, val grip: Boolean, val ordinal: Int) {
+    var y1 = y1
+        internal set
+
+    fun contains(y: Float) = y >= y0 && y < y1
+}
 
 /**
  * Something that happened during one step, for animation and sound. The rules never read these.

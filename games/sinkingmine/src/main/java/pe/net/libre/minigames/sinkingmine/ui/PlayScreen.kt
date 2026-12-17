@@ -114,34 +114,25 @@ private fun Hud(vm: SinkingMineViewModel, s: Sprites, modifier: Modifier) {
             Text("${hud.meters} m", color = Color.White, fontSize = 26.sp, fontWeight = FontWeight.Bold, fontFamily = Mono)
         }
         Row(horizontalArrangement = Arrangement.spacedBy(14.dp), verticalAlignment = Alignment.CenterVertically) {
-            Ghosts(s, hud.ghosts)
-            val bump = rememberPop(hud.gems)
-            Row(
-                Modifier.graphicsLayer { scaleX = bump.value; scaleY = bump.value },
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(4.dp),
-            ) {
-                Glyph(s.iconGem, GemColor, Modifier.size(26.dp))
-                Text("${hud.gems}", color = GemColor, fontSize = 20.sp, fontWeight = FontWeight.Bold, fontFamily = Mono)
-            }
+            Ghosts(s, hud.ghostsLeft)
             PauseButton(s.iconPause, onClick = vm::pause)
         }
     }
 }
 
-/** One ghost icon per rescue held. Pops when one is gained or spent. */
+/** Ghosts the tide hasn't caught yet. A later pass redesigns this chip. */
 @Composable
-private fun Ghosts(s: Sprites, count: Int) {
-    if (count <= 0) return
-    val pop = rememberPop(count, peak = 1.5f)
-    val label = if (count == 1) "1 ghost rescue ready" else "$count ghost rescues ready"
+private fun Ghosts(s: Sprites, left: Int) {
+    val pop = rememberPop(left, peak = 1.3f)
     Row(
         Modifier
             .graphicsLayer { scaleX = pop.value; scaleY = pop.value }
-            .semantics(mergeDescendants = true) { contentDescription = label },
-        horizontalArrangement = Arrangement.spacedBy(2.dp),
+            .semantics(mergeDescendants = true) { contentDescription = "$left ghosts left" },
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(4.dp),
     ) {
-        repeat(count) { Glyph(s.iconGhost, GhostColor, Modifier.size(28.dp)) }
+        Glyph(s.iconGhost, GhostColor, Modifier.size(28.dp))
+        Text("$left", color = GhostColor, fontSize = 20.sp, fontWeight = FontWeight.Bold, fontFamily = Mono)
     }
 }
 

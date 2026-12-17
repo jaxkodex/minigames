@@ -14,7 +14,6 @@ class SinkingMineWorldTest {
     /** A world with only the floor, so a test places just the slabs it needs. */
     private fun bare(): SinkingMineWorld = world().also { w ->
         w.platforms.retainAll { it.y == 0f }
-        w.pickups.clear()
     }
 
     private fun SinkingMineWorld.run(steps: Int, input: MineInput = idle) = repeat(steps) { step(input) }
@@ -161,74 +160,10 @@ class SinkingMineWorldTest {
     }
 
     @Test
-    fun ghostRescuesOnceThenSlimeKills() {
-        val w = bare()
-        w.pickups += Pickup(w.x, 35f, PickupKind.GHOST)
-        w.run(2)
-        assertTrue(w.shield)
-        var rescued = false
-        repeat(60 * 60) {
-            w.step(idle)
-            if (!w.shield && w.invulnerable > 0) rescued = true
-        }
-        assertTrue(rescued)
-        assertEquals(Phase.GAME_OVER, w.phase)
-    }
-
-    @Test
-    fun ghostsStackToTwoAndAThirdStaysPut() {
-        val w = bare()
-        repeat(3) { w.pickups += Pickup(w.x, 35f, PickupKind.GHOST) }
-        w.run(2)
-        assertEquals(SinkingMineWorld.MAX_GHOSTS, w.ghosts)
-        assertTrue(w.ghostsFull)
-        assertEquals(1, w.pickups.count { !it.taken && it.kind == PickupKind.GHOST })
-    }
-
-    @Test
-    fun twoGhostsMeanTwoRescues() {
-        val w = bare()
-        repeat(2) { w.pickups += Pickup(w.x, 35f, PickupKind.GHOST) }
-        w.run(2)
-        var rescues = 0
-        while (w.phase == Phase.PLAYING) {
-            w.step(idle)
-            rescues += w.events.count { it.kind == EventKind.RESCUE }
-        }
-        assertEquals(2, rescues)
-        assertEquals(0, w.ghosts)
-    }
-
-    @Test
-    fun ghostsComeOnASchedule() {
-        val metre = SinkingMineWorld.UNITS_PER_METER
-        for (seed in 1L..200L) {
-            val ghosts = ArrayList<Pickup>()
-            LevelGenerator(seed).fill(400 * metre, ArrayList(), ghosts)
-            val heights = ghosts.filter { it.kind == PickupKind.GHOST }.map { (it.y - LevelGenerator.PICKUP_LIFT) / metre }
-            val slack = LevelGenerator.MAX_GAP / metre
-            assertTrue("seed $seed: first ghost at ${heights.first()} m", heights.first() in 25f..45f + slack)
-            heights.zipWithNext { a, b ->
-                assertTrue("seed $seed: ghosts $a m -> $b m", b - a in 60f..90f + slack)
-            }
-            assertTrue(heights.size >= 4)
-        }
-    }
-
-    @Test
-    fun gemsAddToScore() {
-        val w = bare()
-        w.pickups += Pickup(w.x, 35f, PickupKind.GEM)
-        w.run(2)
-        assertEquals(1, w.gems)
-        assertEquals(SinkingMineWorld.GEM_SCORE, w.score)
-    }
-
-    @Test
     fun generatedRowsAreAlwaysReachable() {
         val gen = LevelGenerator(99)
         val slabs = ArrayList<Platform>()
-        gen.fill(20_000f, slabs, ArrayList())
+        gen.fill(20_000f, slabs)
         val rows = slabs.groupBy { it.y.toInt() / 1 }.size
         assertTrue(rows > 50)
         slabs.forEach {
@@ -243,7 +178,7 @@ class SinkingMineWorldTest {
     fun pathSlabsStepSidewaysWithinAJump() {
         for (seed in 1L..200L) {
             val slabs = ArrayList<Platform>()
-            LevelGenerator(seed).fill(20_000f, slabs, ArrayList())
+            LevelGenerator(seed).fill(20_000f, slabs)
             val path = slabs.filter { it.onPath }
             assertTrue(path.size > 50)
             var wallRun = 0

@@ -80,8 +80,14 @@ Kept in screen space; it never flips. Top 120 dp, center clear.
 - Counters: height (m), ghosts left, time.
 - Flip charges: 3 pips, filled diamond when available, dashed outline when spent.
 - Dash cooldown: the READY pill in the HUD; its bar refills during the cooldown.
-- Hazard gauge on the left edge: safe (more than 8 screens), near (3 to 8), danger (under 3, the
-  marker pulses and shows "!"). The marker shape changes, not only its color.
+- Hazard gauge on the left edge: safe, near, danger (the marker pulses and shows "!"). The marker
+  shape changes, not only its color. The canvas thresholds (8 and 3 screens) can't happen: the tide
+  catches up within about one screen of Moth. The code measures the gap from Moth's lowest point to
+  the tide in screens (`hazardScreens`, gap divided by view height) and uses **safe at 0.25 screens or
+  more, near from 0.12 to 0.25, danger under 0.12**. A run starts at about 0.28, so it opens in safe
+  and the gauge only warns once the tide gains on Moth. The
+  numbers are `HAZARD_NEAR_SCREENS` and `HAZARD_DANGER_SCREENS` in `SinkingMineWorld`, and a test plays
+  a climbing bot to check that all three states occur.
 - Pause: 56 dp.
 
 ## World
@@ -91,10 +97,20 @@ Kept in screen space; it never flips. Top 120 dp, center clear.
   differ in shape even in grayscale.
 - Hazard: striped leading band. States: rising; warning, an amber dashed line 14 dp above it,
   2 s before a surge; surge, it jumps up 10 dp in 180 ms with chevrons on the edge.
+- Surge schedule (decided in code): the first surge comes at 15 s, then one every 12 to 20 s from the
+  seeded run. The warning is 2.0 s, the last 0.5 s of it flagged. The jump is 20 world units (10 dp on
+  the 360 dp design width, 720 units wide) over 180 ms. After the jump the tide rises at double speed
+  for 1 s. **The speed burst is a tuning addition, not in the canvas.**
+- Walls (decided in code): each side is a column of spans, plain or grip. The first 1200 to 1400 units
+  are grip on both sides. After that each block of 500 to 1400 units has grip on at least one side, so
+  there is never a stretch with nothing to grab. Wall slide and wall jump work only beside a grip span.
+  No route needs a wall: the path slabs are always reachable by jumping.
 
 ## Gravity flip
 
-3 charges per run; optionally one regenerates every 100 m. Out of charges, the button shows a
+3 charges per run; one regenerates every 100 m of best height, up to 3 (decided). Going upside
+down costs a charge, coming back to normal is free, and there is a 0.67 s lockout between flips.
+Out of charges, the button shows a
 slash and a dotted ring. The transition takes 260 ms: the button pulses 1.08x, Moth squashes
 0.9 and mirrors (0 to 120 ms), a 14% violet tint fades in over the world only, 6 dp violet bars
 slide in at the top and bottom edges, the camera offset eases from 30% to 70% of the screen
@@ -104,6 +120,12 @@ platform undersides get a 4 px violet lip and the top lips dim. The world never 
 the "up" side. The hazard gauge marker stays at the bottom.
 
 ## Ghosts
+
+14 per run, atmosphere only (decided in code). They start staggered on the floor and hop up the path
+slabs, resting a random time between hops, and they never touch Moth or each other. Each keeps a lead
+over the tide that shrinks to nothing at its own moment between 20 s and 250 s, so the tide catches
+them one at a time: a few in the first minute, most by minute four. A ghost is caught when the tide
+reaches its feet. Its death lasts 900 ms, then it is removed. The score is height only.
 
 A faded echo of Moth, derived from the idle sprite, never a threat. Grayscale idle sprite at 20%,
 12% within 24 dp of Moth, no outline, no collision, drawn behind Moth and platforms. At most 6 on
@@ -141,26 +163,27 @@ reduced motion; haptics and sound have their own toggles and are never the only 
   tap, and Menu. Moth lies half-submerged in the tide over the full shaft background.
 - Picker card: shaft, a platform, Moth idle and the hazard strip.
 
-## Where the code differs (as of 17 Dec 2026)
+## Where the code differs (as of 17 Dec 2026, updated after the rules pass)
 
 Checked against the code in `games/sinkingmine`. Decide each one: change the code, or update
-the design to match.
+the design to match. "Done" rows were finished in the rules pass (piece A of five); UI-side work
+that still needs doing is named in the row.
 
 | Design | Code | Kind |
 |---|---|---|
-| Ghosts are atmosphere runners with a "ghosts left" counter | Ghosts are pickups worth one rescue from the tide, up to 2 held | deliberate change, update the design |
-| Gems not in the design | Gems add to the score and show in the HUD | addition, update the design |
-| Flip: 3 charges, HUD pips | Unlimited flips on a 0.67 s cooldown, no pips | missing |
-| Dash READY pill in the HUD, 1.2 s cooldown | No dash indicator, 0.92 s cooldown | missing |
-| Hazard gauge on the left edge | Red glow at the bottom only | missing |
-| Hazard warning and surge | Steady rise, no surges | missing |
-| Plain walls and GRIP walls | Every wall is jumpable and looks the same | design question: drop GRIP, or add plain walls |
-| HUD counters: height, ghosts, time | Depth and gems | partly missing |
+| Ghosts are atmosphere runners with a "ghosts left" counter | Done in the rules: 14 AI climbers, no pickup, no rescue, score is height. Drawing is a stopgap (grayscale idle at 20%); the ghost spec visuals are still to do | rules done, visuals missing |
+| Gems not in the design | Done: gems, gem score and the gem counter are gone | done |
+| Flip: 3 charges, HUD pips | Done in the rules: 3 charges, +1 per 100 m, free return, 0.67 s lockout. No pips yet | rules done, HUD missing |
+| Dash READY pill in the HUD, 1.2 s cooldown | Done in the rules: 72 steps cooldown, 10 step dash, ready event and cooldown fraction. No pill yet | rules done, HUD missing |
+| Hazard gauge on the left edge | Rules expose distance in screens and safe, near, danger (thresholds above). Still the red glow at the bottom | rules done, gauge missing |
+| Hazard warning and surge | Done in the rules: 2 s warning, 20 unit jump over 180 ms, then 1 s at double speed. No warning line, chevrons or shake yet | rules done, visuals missing |
+| Plain walls and GRIP walls | Done in the rules: spans of plain and grip, slide and wall jump only beside grip. Every wall is still drawn the same | rules done, visuals missing |
+| HUD counters: height, ghosts, time | Gems are gone and "ghosts left" shows, as a plain chip. Still labelled Depth, and no time | partly missing |
 | Flip transition: violet tint, edge bars, arrow, camera shift, violet undersides | Background crossfade and Moth unfold only | partly missing |
-| Motion haptics: dash click, wall-jump tick, death long buzz | Dash click and fall, wall-jump click, death double thud | tuning |
+| Motion haptics: dash click, wall-jump tick, death long buzz | Dash click and fall, wall-jump click, death double thud. The new events (ghost lost, flip regained, dash ready, warning, surge) have no haptic | tuning |
 | Dash trail: 3 copies | 6 copies | tuning |
 | Screen shake under 4 dp | Up to 20 world units, about 10 dp | over the design limit |
-| Run summary cause line | Generic "Caught by the tide" line | small |
+| Run summary cause line | The rules record whether Moth died beside a grip span and its number (`deathBesideGrip`, `deathGripOrdinal`). The text is still the generic line | rules done, text missing |
 | Stick 24 dp dead zone, 56 dp radius | 18 dp and 52 dp | tuning |
 | Dash flick at least 600 dp/s | 56 dp within 220 ms, about 255 dp/s | tuning |
 | Flip button 520 dp from the top | Bottom-right corner | layout |
@@ -173,4 +196,4 @@ the design to match.
 | Settings screen | None, so no way to turn off haptics | missing |
 | Reduced motion and colorblind modes | None | missing |
 | Sound | None | missing |
-| Game over: ghosts outlasted, taps ignored until Retry | Shows gems and flips; no tap lock checked | partly missing |
+| Game over: ghosts outlasted, taps ignored until Retry | Shows "Ghosts outlasted" and flips; no tap lock checked. The old death pop and fall are removed; the death sequence is still to rebuild | partly missing |

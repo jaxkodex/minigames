@@ -1,6 +1,5 @@
 package pe.net.libre.minigames.sinkingmine.logic
 
-import pe.net.libre.minigames.core.engine.circlesOverlap
 import kotlin.math.abs
 import kotlin.math.max
 import kotlin.math.min
@@ -11,16 +10,22 @@ import kotlin.random.Random
  * The whole game state, mutated in place by [step]. Pure Kotlin, no Android types.
  *
  * World units: [WIDTH] across, and height grows upward from the floor at 0. The player is a box
- * standing on its feet at ([x], [y]). Slime rises from below at [lavaY]. The same seed and the same
- * inputs always give the same run.
+ * standing on its feet at ([x], [y]). The tide rises from below at [lavaY]. The same seed and the same
+ * inputs always give the same run. Score is height. Ghosts climb the shaft as atmosphere and are
+ * never read by the rules.
  */
 class SinkingMineWorld(seed: Long = 0L) {
     private val generator = LevelGenerator(seed)
     private val random = Random(seed xor SPARK_SEED)
+    private val surgeRandom = Random(seed xor SURGE_SEED)
+    private val ghostPack: GhostPack
 
     val platforms = ArrayList<Platform>()
-    val pickups = ArrayList<Pickup>()
     val sparks = ArrayList<Spark>()
+
+    /** Left and right wall spans, lowest first, built a little above the view. Spans far below it are dropped. */
+    val leftSpans: ArrayList<WallSpan> get() = generator.leftSpans
+    val rightSpans: ArrayList<WallSpan> get() = generator.rightSpans
 
     /** What happened in the last step. Cleared at the start of each step. */
     val events = ArrayList<MineEvent>()
@@ -47,22 +52,21 @@ class SinkingMineWorld(seed: Long = 0L) {
         private set
     var dashCooldown = 0
         private set
-    /** Ghosts held, up to [MAX_GHOSTS]. Each one is a rescue from the slime. */
-    var ghosts = 0
-        private set
-
-    val shield: Boolean get() = ghosts > 0
-
-    /** A ghost touched while the player holds [MAX_GHOSTS] stays put, so it isn't wasted. */
-    val ghostsFull: Boolean get() = ghosts >= MAX_GHOSTS
 
     /** 1 when gravity pulls down, -1 when flipped. The player then walks on slab undersides. */
     var gravity = 1
         private set
     var flipCooldown = 0
         private set
+
+    /** Flips left. Going upside down costs one, coming back is free. */
+    var flipCharges = MAX_FLIP_CHARGES
+        private set
+
+    /** Flips spent so far this run. */
     var flips = 0
         private set
+    private var nextFlipRegenMeters = FLIP_REGEN_METERS
 
     /** -1 or 1 while sliding down a wall on that side, else 0. */
     var wallSide = 0
@@ -70,18 +74,26 @@ class SinkingMineWorld(seed: Long = 0L) {
     private var wallLock = 0
     private var flipWasDown = false
 
-    /** Steps left in which the slime cannot hurt the player, after a rescue. */
-    var invulnerable = 0
-        private set
-    var gems = 0
-        private set
-
     // Environment.
     var lavaY = START_LAVA
         private set
     var cameraY = 0f
         private set
     var bestFeet = 0f
+        private set
+
+    /** Where the tide is in its surge cycle. */
+    var surgeStage = SurgeStage.IDLE
+        private set
+    private var nextSurgeStep = FIRST_SURGE_STEP.toLong()
+    private var surgeStep = 0
+
+    /** The wall span Moth was beside when it died, or null if it wasn't beside a grip span. */
+    var deathGrip: WallSpan? = null
+        private set
+
+    /** -1 or 1, the side of [deathGrip], else 0. */
+    var deathGripSide = 0
         private set
 
     /** Height of the visible window in world units. The screen sets it once it has a size. */
@@ -110,9 +122,69 @@ class SinkingMineWorld(seed: Long = 0L) {
     private var canCutJump = false
 
     val heightMeters: Int get() = (bestFeet / UNITS_PER_METER).toInt()
-    val score: Int get() = heightMeters + gems * GEM_SCORE
+    val score: Int get() = heightMeters
     val dashReady: Boolean get() = dashCooldown == 0
-    val flipReady: Boolean get() = flipCooldown == 0
+
+    /** Dash cooldown left, from 1 just after a dash to 0 when it is ready. */
+    val dashCooldownFraction: Float get() = dashCooldown / DASH_COOLDOWN.toFloat()
+
+    /** Time left before the next flip, from 1 just after one to 0. Applies in both directions. */
+    val flipLockout: Float get() = flipCooldown / FLIP_COOLDOWN.toFloat()
+
+    /** True when a flip would work now: not locked out, and a charge left unless Moth is coming back down. */
+    val canFlip: Boolean get() = phase == Phase.PLAYING && flipCooldown == 0 && (gravity < 0 || flipCharges > 0)
+
+    /** Ghosts, including the ones that are dying. */
+    val ghosts: List<Ghost> get() = ghostPack.ghosts
+
+    /** Ghosts the tide hasn't caught. A ghost counts as caught from the start of its death. */
+    val ghostsLeft: Int get() = ghostPack.left
+
+    /** Ghosts caught before Moth died. The count stops when the run ends. */
+    val ghostsOutlasted: Int get() = GhostPack.GHOST_COUNT - ghostPack.left
+
+    /** Distance from Moth's lowest point to the tide in screens. Never negative. */
+    val hazardScreens: Float get() = ((bodyBottom - lavaY) / viewHeight).coerceAtLeast(0f)
+
+    val hazardState: HazardState
+        get() = when {
+            hazardScreens < HAZARD_DANGER_SCREENS -> HazardState.DANGER
+            hazardScreens < HAZARD_NEAR_SCREENS -> HazardState.NEAR
+            else -> HazardState.SAFE
+        }
+
+    /** Steps until the next surge while [surgeStage] is IDLE or WARNING, else 0. */
+    val stepsToSurge: Int
+        get() = if (surgeStage == SurgeStage.IDLE || surgeStage == SurgeStage.WARNING) {
+            (nextSurgeStep - steps).toInt().coerceAtLeast(0)
+        } else {
+            0
+        }
+
+    /** 0 when the warning starts, 1 when the surge hits. 0 outside the warning. */
+    val surgeWarningProgress: Float
+        get() = if (surgeStage == SurgeStage.WARNING) 1f - stepsToSurge / SURGE_WARNING_STEPS.toFloat() else 0f
+
+    /** True in the last 0.5 s of the warning. */
+    val surgeWarningFinal: Boolean get() = surgeStage == SurgeStage.WARNING && stepsToSurge <= SURGE_FINAL_STEPS
+
+    /** 0 to 1 over the 180 ms jump, 0 at other times. */
+    val surgeJumpProgress: Float
+        get() = if (surgeStage == SurgeStage.JUMP) surgeStep / SURGE_JUMP_STEPS.toFloat() else 0f
+
+    /** 0 to 1 over the double-speed stretch after the jump, 0 at other times. */
+    val surgeBurstProgress: Float
+        get() = if (surgeStage == SurgeStage.BURST) surgeStep / SURGE_BURST_STEPS.toFloat() else 0f
+
+    /** The wall span on [side] (-1 left, 1 right) that covers height [y], or null above what is built. */
+    fun wallSpanAt(side: Int, y: Float): WallSpan? =
+        (if (side < 0) leftSpans else rightSpans).firstOrNull { it.contains(y) }
+
+    /** True when Moth died beside a grip span. */
+    val deathBesideGrip: Boolean get() = deathGrip != null
+
+    /** Which grip span Moth died beside, counted from the bottom on its own side starting at 1. 0 if none. */
+    val deathGripOrdinal: Int get() = deathGrip?.ordinal ?: 0
 
     /** Lowest point of the body, where the slime first touches it. */
     val bodyBottom: Float get() = if (gravity > 0) y else y - HEIGHT
@@ -129,6 +201,7 @@ class SinkingMineWorld(seed: Long = 0L) {
     init {
         platforms += Platform(WALL, 0f, WIDTH - 2 * WALL, PlatformKind.STONE)
         standing = platforms[0]
+        ghostPack = GhostPack(seed, platforms[0])
         cameraY = -viewHeight * START_CAMERA_FRACTION
         hold()
         build()
@@ -143,6 +216,7 @@ class SinkingMineWorld(seed: Long = 0L) {
             p.prevX = p.x
             p.prevY = p.y
         }
+        ghostPack.hold()
     }
 
     fun step(input: MineInput) {
@@ -153,19 +227,24 @@ class SinkingMineWorld(seed: Long = 0L) {
         movePlatforms()
         movePlayer(input)
         collide()
-        collect()
         raiseLava()
         checkDeath()
+        if (phase == Phase.PLAYING) {
+            ghostPack.step(steps, lavaY, platforms) { events += MineEvent(EventKind.GHOST_LOST, it.x, it.y) }
+        }
         followCamera()
         updateSparks()
         build()
     }
 
     private fun build() {
-        generator.fill(cameraY + viewHeight + BUILD_AHEAD, platforms, pickups)
+        generator.fill(cameraY + viewHeight + BUILD_AHEAD, platforms)
         val floor = cameraY - PRUNE_BEHIND
-        platforms.removeAll { it.y < floor }
-        pickups.removeAll { it.taken || it.y < floor }
+        // Keep every slab a ghost stands on or has left, and all the path above it, so it can always climb on.
+        val keep = min(floor, ghostPack.lowestSlabY - 1f)
+        platforms.removeAll { it.y < keep }
+        leftSpans.removeAll { it.y1 < floor }
+        rightSpans.removeAll { it.y1 < floor }
     }
 
     private fun movePlatforms() {
@@ -197,8 +276,7 @@ class SinkingMineWorld(seed: Long = 0L) {
         flipWasDown = input.flip
         if (flipCooldown > 0) flipCooldown--
         if (wallLock > 0) wallLock--
-        if (dashCooldown > 0) dashCooldown--
-        if (invulnerable > 0) invulnerable--
+        if (dashCooldown > 0 && --dashCooldown == 0) events += MineEvent(EventKind.DASH_READY, x, centerY)
 
         if (onGround) standing?.let { x += it.dx }
         if (dashLeft > 0) {
@@ -221,7 +299,7 @@ class SinkingMineWorld(seed: Long = 0L) {
     }
 
     private fun runAndFall(dir: Int, jumpHeld: Boolean) {
-        wallSide = if (!onGround && wallLock == 0 && dir != 0 && touchingWall(dir)) dir else 0
+        wallSide = if (!onGround && wallLock == 0 && dir != 0 && holdsWall(dir)) dir else 0
         if (wallSide != 0 && steps % WALL_DUST_EVERY == 0L) spark(SparkKind.DUST, x + wallSide * HALF_WIDTH, centerY)
         val accel = when {
             dir == 0 -> if (onGround) GROUND_BRAKE else AIR_BRAKE
@@ -241,6 +319,9 @@ class SinkingMineWorld(seed: Long = 0L) {
         if (canCutJump && !jumpHeld && vy * gravity > CUT_SPEED) vy = CUT_SPEED * gravity
     }
 
+    /** Pressed against the wall on side [dir] with a grip span beside Moth. Plain wall gives no hold. */
+    private fun holdsWall(dir: Int): Boolean = touchingWall(dir) && wallSpanAt(dir, centerY)?.grip == true
+
     private fun touchingWall(dir: Int): Boolean =
         if (dir < 0) x <= WALL + HALF_WIDTH + 1f else x >= WIDTH - WALL - HALF_WIDTH - 1f
 
@@ -257,8 +338,12 @@ class SinkingMineWorld(seed: Long = 0L) {
 
     private fun tryFlip() {
         if (flipCooldown > 0) return
+        if (gravity > 0) {
+            if (flipCharges == 0) return
+            flipCharges--
+            flips++
+        }
         gravity = -gravity
-        flips++
         flipCooldown = FLIP_COOLDOWN
         onGround = false
         standing = null
@@ -310,6 +395,17 @@ class SinkingMineWorld(seed: Long = 0L) {
             if (coyote > 0) coyote--
         }
         bestFeet = max(bestFeet, bodyBottom)
+        regainFlips()
+    }
+
+    /** One charge back at every 100 m of best height. A milestone reached with all three held is lost. */
+    private fun regainFlips() {
+        while (heightMeters >= nextFlipRegenMeters) {
+            nextFlipRegenMeters += FLIP_REGEN_METERS
+            if (flipCharges >= MAX_FLIP_CHARGES) continue
+            flipCharges++
+            events += MineEvent(EventKind.FLIP_REGAINED, x, centerY)
+        }
     }
 
     /** The face of a slab the player stands on: its top, or its underside while flipped. */
@@ -331,54 +427,61 @@ class SinkingMineWorld(seed: Long = 0L) {
         return best
     }
 
-    private fun collect() {
-        val cy = y + gravity * HEIGHT / 2f
-        for (p in pickups) {
-            if (p.taken || !circlesOverlap(x, cy, PICKUP_REACH, p.x, p.y, PICKUP_RADIUS)) continue
-            if (p.kind == PickupKind.GHOST && ghostsFull) continue
-            p.taken = true
-            when (p.kind) {
-                PickupKind.GEM -> gems++
-                PickupKind.GHOST -> ghosts++
-            }
-            events += MineEvent(if (p.kind == PickupKind.GEM) EventKind.GEM else EventKind.GHOST, p.x, p.y)
-            repeat(6) { spark(SparkKind.GEM, p.x, p.y) }
-        }
-    }
-
     private fun raiseLava() {
+        advanceSurgeSchedule()
         val ahead = max(0f, bodyBottom - lavaY - CATCH_UP_GAP)
-        val speed = min(LAVA_MAX, LAVA_START_SPEED + bestFeet * LAVA_RAMP) + ahead * CATCH_UP_RATE
+        var speed = min(LAVA_MAX, LAVA_START_SPEED + bestFeet * LAVA_RAMP) + ahead * CATCH_UP_RATE
+        when (surgeStage) {
+            SurgeStage.JUMP -> {
+                lavaY += SURGE_JUMP / SURGE_JUMP_STEPS
+                if (++surgeStep >= SURGE_JUMP_STEPS) startSurgeStage(SurgeStage.BURST)
+            }
+            SurgeStage.BURST -> {
+                speed *= SURGE_BURST_FACTOR
+                if (++surgeStep >= SURGE_BURST_STEPS) startSurgeStage(SurgeStage.IDLE)
+            }
+            else -> Unit
+        }
         lavaY += speed * DT
     }
 
-    private fun checkDeath() {
-        val swallowed = lavaY > bodyBottom + LAVA_FORGIVENESS && invulnerable == 0
-        val fellOut = bodyBottom < cameraY - FALL_OUT_MARGIN
-        if (!swallowed && !fellOut) return
-        if (shield) {
-            rescue()
-        } else {
-            phase = Phase.GAME_OVER
-            events += MineEvent(EventKind.DEATH, x, centerY)
+    /** Starts the warning 2 s ahead of a surge, then the surge itself, and picks the next one. */
+    private fun advanceSurgeSchedule() {
+        if (surgeStage == SurgeStage.IDLE && nextSurgeStep - steps <= SURGE_WARNING_STEPS) {
+            startSurgeStage(SurgeStage.WARNING)
+            events += MineEvent(EventKind.SURGE_WARNING, x, lavaY)
+        }
+        if (surgeStage == SurgeStage.WARNING && steps >= nextSurgeStep) {
+            startSurgeStage(SurgeStage.JUMP)
+            nextSurgeStep = steps + SURGE_EVERY_MIN + surgeRandom.nextInt(SURGE_EVERY_MAX - SURGE_EVERY_MIN + 1)
+            events += MineEvent(EventKind.SURGE, x, lavaY)
         }
     }
 
-    /** One ghost spends itself to throw the player clear of the slime and push the slime back. */
-    private fun rescue() {
-        // Read before gravity resets, or a flipped body would jump up by its own height.
-        val bottom = bodyBottom
-        ghosts--
-        invulnerable = RESCUE_STEPS
-        gravity = 1
-        vy = RESCUE_SPEED
-        onGround = false
-        standing = null
-        canCutJump = false
-        y = max(bottom, max(lavaY + 40f, cameraY + HEIGHT))
-        lavaY -= RESCUE_PUSH_BACK
-        events += MineEvent(EventKind.RESCUE, x, centerY)
-        repeat(10) { spark(SparkKind.SPLASH, x, lavaY + RESCUE_PUSH_BACK) }
+    private fun startSurgeStage(stage: SurgeStage) {
+        surgeStage = stage
+        surgeStep = 0
+    }
+
+    private fun checkDeath() {
+        val swallowed = lavaY > bodyBottom + LAVA_FORGIVENESS
+        val fellOut = bodyBottom < cameraY - FALL_OUT_MARGIN
+        if (!swallowed && !fellOut) return
+        phase = Phase.GAME_OVER
+        noteGrip()
+        events += MineEvent(EventKind.DEATH, x, centerY)
+    }
+
+    /** Remembers the grip span Moth is beside, for the run summary. Plain wall doesn't count. */
+    private fun noteGrip() {
+        val left = x - HALF_WIDTH - WALL
+        val right = WIDTH - WALL - HALF_WIDTH - x
+        val side = if (left <= right) -1 else 1
+        if (min(left, right) > BESIDE_WALL) return
+        val span = wallSpanAt(side, centerY)
+        if (span?.grip != true) return
+        deathGrip = span
+        deathGripSide = side
     }
 
     private fun followCamera() {
@@ -432,13 +535,16 @@ class SinkingMineWorld(seed: Long = 0L) {
         const val AIR_ACCEL = 3000f
         const val GROUND_BRAKE = 5200f
         const val AIR_BRAKE = 1400f
-        const val DASH_SPEED = 1150f
-        const val DASH_STEPS = 12
-        const val DASH_COOLDOWN = 55
+        // 10 steps at 1380 is the old 12 at 1150: the same distance in 160 ms.
+        const val DASH_SPEED = 1380f
+        const val DASH_STEPS = 10
+        const val DASH_COOLDOWN = 72
         const val SLIDE_SPEED = 240f
         const val WALL_KICK = 520f
         const val WALL_LOCK = 10
         const val FLIP_COOLDOWN = 40
+        const val MAX_FLIP_CHARGES = 3
+        const val FLIP_REGEN_METERS = 100
         const val COYOTE = 6
         const val JUMP_BUFFER = 7
         const val HARD_LANDING = 500f
@@ -448,6 +554,12 @@ class SinkingMineWorld(seed: Long = 0L) {
 
         const val START_LAVA = -430f
 
+        /** Tide closer than this many screens is DANGER. See DESIGN.md for why these are not 3 and 8. */
+        const val HAZARD_DANGER_SCREENS = 0.12f
+
+        /** Closer than this many screens and Moth is NEAR the tide, further and it is SAFE. */
+        const val HAZARD_NEAR_SCREENS = 0.25f
+
         /** Below the starting distance, so a run doesn't open with a warning. */
         const val DANGER_GAP = 350f
         const val LAVA_START_SPEED = 75f
@@ -456,14 +568,25 @@ class SinkingMineWorld(seed: Long = 0L) {
         const val CATCH_UP_GAP = 1000f
         const val CATCH_UP_RATE = 0.5f
         const val LAVA_FORGIVENESS = 4f
-        const val RESCUE_STEPS = 90
-        const val RESCUE_SPEED = 1500f
-        const val RESCUE_PUSH_BACK = 380f
 
-        const val MAX_GHOSTS = 2
-        const val PICKUP_RADIUS = 30f
-        const val PICKUP_REACH = 38f
-        const val GEM_SCORE = 10
+        /** First surge at 15 s, then one every 12 to 20 s, each after a 2.0 s warning. */
+        const val FIRST_SURGE_STEP = 15 * 60
+        const val SURGE_EVERY_MIN = 12 * 60
+        const val SURGE_EVERY_MAX = 20 * 60
+        const val SURGE_WARNING_STEPS = 2 * 60
+        const val SURGE_FINAL_STEPS = 30
+
+        /** 10 dp on a 360 dp design width, in world units at [WIDTH] 720, over 180 ms. */
+        const val SURGE_JUMP = 20f
+        const val SURGE_JUMP_STEPS = 11
+
+        /** Tuning addition, not in the design: the tide rises at double speed for a second after the jump. */
+        const val SURGE_BURST_FACTOR = 2f
+        const val SURGE_BURST_STEPS = 60
+
+        /** How far from a wall counts as beside it, for the death cause. */
+        const val BESIDE_WALL = 60f
+
         const val UNITS_PER_METER = 40f
 
         const val DEFAULT_VIEW_HEIGHT = 1400f
@@ -478,5 +601,6 @@ class SinkingMineWorld(seed: Long = 0L) {
         private const val RUN_DUST_EVERY = 12L
         private const val WALL_DUST_EVERY = 5L
         private const val SPARK_SEED = 0x5EED5L
+        private const val SURGE_SEED = 0x5E46EL
     }
 }

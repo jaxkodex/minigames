@@ -14,7 +14,6 @@ class MineFxTest {
     /** A world with only the floor, stepped together with its effects. */
     private fun bare() = SinkingMineWorld(1L).also { w ->
         w.platforms.retainAll { it.y == 0f }
-        w.pickups.clear()
     }
 
     private fun run(
@@ -93,13 +92,13 @@ class MineFxTest {
     }
 
     @Test
-    fun deathFallsThenFinishes() {
+    fun deathTimerRunsThenFinishes() {
         val w = SinkingMineWorld(1L)
         val fx = MineFx()
         run(w, fx, 2000)
         assertTrue(fx.dying)
         assertTrue(fx.deathDone)
-        assertTrue(fx.deathY < w.centerY)
+        assertEquals(w.centerY, fx.deathY, 0.01f)
     }
 
     @Test

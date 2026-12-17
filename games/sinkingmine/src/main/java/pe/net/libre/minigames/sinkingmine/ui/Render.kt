@@ -11,12 +11,9 @@ import androidx.compose.ui.graphics.drawscope.rotate
 import androidx.compose.ui.graphics.drawscope.scale
 import androidx.compose.ui.graphics.drawscope.translate
 import androidx.compose.ui.unit.dp
-import pe.net.libre.minigames.sinkingmine.fx.FlashKind
 import pe.net.libre.minigames.sinkingmine.fx.MineFx
-import pe.net.libre.minigames.sinkingmine.fx.PopKind
 import pe.net.libre.minigames.sinkingmine.logic.Phase
-import pe.net.libre.minigames.sinkingmine.logic.Pickup
-import pe.net.libre.minigames.sinkingmine.logic.PickupKind
+import pe.net.libre.minigames.sinkingmine.logic.GhostState
 import pe.net.libre.minigames.sinkingmine.logic.Platform
 import pe.net.libre.minigames.sinkingmine.logic.PlatformKind
 import pe.net.libre.minigames.sinkingmine.logic.SinkingMineWorld
@@ -30,7 +27,6 @@ import kotlin.math.hypot
 import kotlin.math.min
 import kotlin.math.sin
 
-val GemColor = Color(0xFF5BE3FF)
 val GhostColor = Color(0xFFD9D2FF)
 private val SlimeDeep = Color(0xFF3A0B1A)
 private val SlimeBubble = Color(0xFFFF8A8A)
@@ -60,12 +56,11 @@ fun DrawScope.drawMine(world: SinkingMineWorld, fx: MineFx, alpha: Float, sprite
     translate(left = v.shakeX) {
         drawWalls(v, sprites)
         for (p in world.platforms) drawPlatform(v, sprites, p)
-        drawPickups(v, sprites)
+        drawGhosts(v, sprites)
         drawHazard(v, sprites)
         drawTrail(v, sprites)
         drawPlayer(v, sprites)
         drawSparks(v, sprites)
-        drawPops(v, sprites)
     }
     drawDanger(v)
     drawFlash(fx)
@@ -130,56 +125,24 @@ private fun DrawScope.drawPlatform(v: View, s: Sprites, p: Platform) {
     rotate(tip, Offset(left + w / 2f, top + h / 2f)) { drawSprite(s.platform, left, top, w, h, alpha) }
 }
 
-private fun DrawScope.drawPickups(v: View, s: Sprites) {
-    val t = v.world.steps
-    for (p in v.world.pickups) {
-        if (p.taken) continue
-        if (p.kind == PickupKind.GHOST) {
-            drawGhostPickup(v, s, p)
-            continue
-        }
-        val cx = v.sx(p.x)
-        val cy = v.sy(p.y + sin(t * 0.08f + p.x) * 5f)
-        when (p.kind) {
-            PickupKind.GEM -> {
-                val glow = 80f * v.scale * (1f + sin(t * 0.1f + p.x) * 0.12f)
-                drawSprite(s.sparkle, cx - glow / 2, cy - glow / 2, glow, glow, 0.55f, blend = BlendMode.Plus)
-                // A flat glyph turning on its axis reads as a spinning gem.
-                val g = 54f * v.scale
-                val turn = 0.25f + 0.75f * abs(cos(t * GEM_SPIN + p.x * 0.01f))
-                drawSprite(s.iconGem, cx - g * turn / 2, cy - g / 2, g * turn, g, filter = tint(GemColor))
-            }
-            PickupKind.GHOST -> Unit
-        }
-    }
-}
-
 /**
- * A ghost waiting to be caught: a bright bobbing ghost in a soft halo, with a ring pulsing out
- * of it. It swells and brightens as the moth comes close. While the moth already holds the most
- * ghosts it can, it dims and stops pulsing, since touching it does nothing.
+ * Stopgap: ghosts are the idle sprite in grayscale at 20% opacity, 8% while dying. The ghost
+ * pass replaces this with the full treatment.
  */
-private fun DrawScope.drawGhostPickup(v: View, s: Sprites, p: Pickup) {
-    val t = v.world.steps
-    val full = v.world.ghostsFull
-    val wx = p.x
-    val wy = p.y + sin(t * 0.06f + p.x) * GHOST_BOB
-    val dist = hypot(v.world.x - wx, v.world.centerY - wy)
-    val near = if (full) 0f else (1f - dist / GHOST_NOTICE).coerceIn(0f, 1f)
-    val cx = v.sx(wx)
-    val cy = v.sy(wy)
-    val bright = if (full) 0.35f else 1f
-    val halo = 160f * v.scale * (1f + sin(t * 0.09f) * 0.1f + near * 0.35f)
-    val haloAlpha = (0.55f + 0.4f * near) * bright
-    drawSprite(s.sparkle, cx - halo / 2, cy - halo / 2, halo, halo, haloAlpha, glow(GhostColor), BlendMode.Plus)
-    if (!full) {
-        val f = (t % GHOST_PULSE) / GHOST_PULSE.toFloat()
-        val r = (70f + f * 150f) * v.scale
-        drawSprite(s.flipRing, cx - r / 2, cy - r / 2, r, r, (1f - f) * 0.6f, glow(GhostColor), BlendMode.Plus)
-    }
-    val g = 74f * v.scale * (1f + near * 0.2f)
-    rotate(sin(t * 0.05f + p.x) * 10f, Offset(cx, cy)) {
-        drawSprite(s.iconGhost, cx - g / 2, cy - g / 2, g, g, 0.95f * bright, tint(GhostColor))
+private fun DrawScope.drawGhosts(v: View, s: Sprites) {
+    val h = PLAYER_DRAW * v.scale
+    for (g in v.world.ghosts) {
+        val cx = v.sx(lerp(g.prevX, g.x, v.a))
+        val feet = v.sy(lerp(g.prevY, g.y, v.a) + pictureLift(FOOT_PAD) + SinkingMineWorld.HEIGHT / 2f)
+        val alpha = if (g.state == GhostState.DYING) {
+            GHOST_ALPHA + (GHOST_DYING_ALPHA - GHOST_ALPHA) * g.dyingProgress
+        } else {
+            GHOST_ALPHA
+        }
+        val pic = Offset(cx, feet)
+        scale(if (g.facing < 0) -1f else 1f, 1f, pivot = pic) {
+            drawSprite(s.idle, cx - h / 2, feet - h / 2, h, h, alpha, Grayscale)
+        }
     }
 }
 
@@ -287,7 +250,6 @@ private fun DrawScope.drawPlayer(v: View, s: Sprites) {
         drawDeathShards(s, c, h, fx.flash)
         return
     }
-    if (w.shield) drawShieldGhosts(v, s, c, h)
     val grow = if (w.steps < SPAWN_STEPS) drawSpawn(v, s, c, h) else 1f
     // Squash pivots on the feet so the moth stays planted. Upside down the feet are on top.
     val feet = Offset(c.x, c.y + w.gravity * (h / 2f - h * pad))
@@ -297,29 +259,12 @@ private fun DrawScope.drawPlayer(v: View, s: Sprites) {
     val wobble = if (fx.flip > 0f) sin(PI.toFloat() * turn) * FLIP_WOBBLE * w.facing else 0f
     // Poses face right. The wall pose hugs the left wall as drawn.
     val mirror = if (sprite === s.wallSlide) w.wallSide > 0 else w.facing < 0
-    val alpha = if (w.invulnerable > 0 && (w.invulnerable / 4) % 2 == 0) 0.5f else 1f
     rotate(fx.tilt + wobble, c) {
         scale(1f, flipY, pivot = c) {
             scale(fx.scaleX * grow * (if (mirror) -1f else 1f), fx.scaleY * grow, pivot = feet) {
-                drawSprite(sprite, c.x - wide / 2, c.y - h / 2, wide, h, alpha)
+                drawSprite(sprite, c.x - wide / 2, c.y - h / 2, wide, h)
             }
         }
-    }
-}
-
-/** The ghosts the moth holds trail behind its shoulder, one after another, each bobbing on its own beat. */
-private fun DrawScope.drawShieldGhosts(v: View, s: Sprites, c: Offset, h: Float) {
-    val w = v.world
-    val g = 58f * v.scale
-    for (i in 0 until w.ghosts) {
-        val back = -w.facing * (72f + i * 48f) * v.scale
-        val lift = -w.gravity * (h * 0.36f + i * 14f * v.scale)
-        val float = sin(v.fx.t * 0.07f + i * 1.7f) * 7f * v.scale
-        val gx = c.x + back
-        val gy = c.y + lift + float
-        val halo = g * 2.2f
-        drawSprite(s.sparkle, gx - halo / 2, gy - halo / 2, halo, halo, 0.45f, glow(GhostColor), BlendMode.Plus)
-        drawSprite(s.iconGhost, gx - g / 2, gy - g / 2, g, g, 0.85f, tint(GhostColor))
     }
 }
 
@@ -345,42 +290,12 @@ private fun DrawScope.drawSparks(v: View, s: Sprites) {
         val f = p.life / p.maxLife.toFloat()
         val (image, size) = when (p.kind) {
             SparkKind.DUST -> s.dustPuff to (40f + (1f - f) * 50f)
-            SparkKind.GEM -> s.sparkle to (34f + f * 30f)
             SparkKind.DASH -> s.dashStreak to 110f
             SparkKind.SPLASH -> s.deathShards to (50f + (1f - f) * 60f)
             SparkKind.FLIP -> s.flipRing to (60f + (1f - f) * 220f)
         }
         val px = size * v.scale
         drawSprite(image, v.sx(p.x) - px / 2, v.sy(p.y) - px / 2, px, px, f, blend = BlendMode.Plus)
-    }
-}
-
-private fun DrawScope.drawPops(v: View, s: Sprites) {
-    for (p in v.fx.pops) {
-        val f = p.progress
-        val cx = v.sx(p.x)
-        when (p.kind) {
-            PopKind.GEM -> {
-                // The gem jumps up, swells and fades.
-                val cy = v.sy(p.y + easeOutCubic(f) * 60f)
-                val g = 54f * v.scale * (1f + f * 0.9f)
-                drawSprite(s.iconGem, cx - g / 2, cy - g / 2, g, g, 1f - f, tint(GemColor), BlendMode.Plus)
-            }
-            PopKind.GHOST -> {
-                val cy = v.sy(p.y)
-                val g = 74f * v.scale * (1f + f * 1.5f)
-                drawSprite(s.iconGhost, cx - g / 2, cy - g / 2, g, g, (1f - f) * 0.8f, tint(GhostColor), BlendMode.Plus)
-                val r = g * 1.6f
-                drawSprite(s.flipRing, cx - r / 2, cy - r / 2, r, r, 1f - f, glow(GhostColor), BlendMode.Plus)
-            }
-            PopKind.RESCUE -> {
-                val cy = v.sy(p.y)
-                val g = PLAYER_DRAW * v.scale * (1f + easeOutCubic(f) * 2.2f)
-                drawSprite(s.iconGhost, cx - g * 0.3f, cy - g * 0.3f, g * 0.6f, g * 0.6f, (1f - f) * 0.8f, tint(GhostColor), BlendMode.Plus)
-                val r = g * 1.3f
-                drawSprite(s.flipRing, cx - r / 2, cy - r / 2, r, r, 1f - f, glow(GhostColor), BlendMode.Plus)
-            }
-        }
     }
 }
 
@@ -402,11 +317,7 @@ private fun DrawScope.drawDanger(v: View) {
 
 private fun DrawScope.drawFlash(fx: MineFx) {
     if (fx.flash <= 0f) return
-    if (fx.flashKind == FlashKind.DEATH) {
-        drawRect(DeathFlash.copy(alpha = fx.flash * 0.4f))
-    } else {
-        drawRect(Color.White.copy(alpha = fx.flash * 0.45f), blendMode = BlendMode.Plus)
-    }
+    drawRect(DeathFlash.copy(alpha = fx.flash * 0.4f))
 }
 
 /** Vertical scale from -1 to 1 over a flip. Never exactly 0, which would collapse the drawing. */
@@ -441,9 +352,7 @@ private const val FLIPPED_FOOT_PAD = 19f / 256f
 private const val SLAB_TOP_ROW = 20f
 private const val SLAB_BOTTOM_ROW = 120f
 private const val FLIP_WOBBLE = 22f
-private const val GEM_SPIN = 0.06f
 private const val BREAK_TIP = 0.04f
 private const val BREAK_TIP_MAX = 35f
-private const val GHOST_BOB = 10f
-private const val GHOST_NOTICE = 260f
-private const val GHOST_PULSE = 70L
+private const val GHOST_ALPHA = 0.2f
+private const val GHOST_DYING_ALPHA = 0.08f
