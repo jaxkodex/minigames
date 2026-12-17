@@ -143,7 +143,7 @@ class SinkingMineViewModel(
     val tapsOpen: Boolean get() = result != null && deathMillis >= fx.death.tapsMs
 
     /** 1 while the run lasts, down to 0 over 300 to 700 ms of the death. Read it where it draws, not in composition. */
-    fun hudAlpha(): Float = if (dying) fx.death.hudAlpha(deathMillis.toFloat()) else 1f
+    val hudAlpha: Float get() = if (dying) fx.death.hudAlpha(deathMillis.toFloat()) else 1f
 
     /** True during the first [Store.HINT_RUNS] runs on this device. */
     var showHints by mutableStateOf(false)
@@ -229,7 +229,6 @@ class SinkingMineViewModel(
             return
         }
         stepCues(world)
-        surgeWarning()
         pulseFlip = false
         pulseDash = false
         if (releaseJumpAfterStep) {
@@ -253,11 +252,8 @@ class SinkingMineViewModel(
     private fun stepCues(w: SinkingMineWorld) {
         cues.flipArrow.step()
         cues.ghosts.step(w.ghosts, w.cameraY + w.viewHeight / 2f, w.viewHeight / 2f)
-    }
-
-    /** A soft pulse every 500 ms through the warning, every 250 ms in its last 500 ms. */
-    private fun surgeWarning() {
-        if (world.surgeStage == SurgeStage.WARNING && HapticPatterns.surgeWarningPulse(world.stepsToSurge)) {
+        // A soft pulse every 500 ms through the surge warning, every 250 ms in its last 500 ms.
+        if (w.surgeStage == SurgeStage.WARNING && HapticPatterns.surgeWarningPulse(w.stepsToSurge)) {
             feedback?.surgeWarningPulse()
         }
     }

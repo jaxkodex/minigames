@@ -16,12 +16,11 @@ import kotlin.random.Random
  */
 class SinkingMineWorld(seed: Long = 0L) {
     private val generator = LevelGenerator(seed)
-    private val random = Random(seed xor SPARK_SEED)
-    private val surgeRandom = Random(seed xor SURGE_SEED)
+    private val surge = Surge(seed xor SURGE_SEED)
     private val ghostPack: GhostPack
 
     val platforms = ArrayList<Platform>()
-    val sparks = ArrayList<Spark>()
+    val sparks = Sparks(seed xor SPARK_SEED)
 
     /** Left and right wall spans, lowest first, built a little above the view. Spans far below it are dropped. */
     val leftSpans: ArrayList<WallSpan> get() = generator.leftSpans
@@ -72,7 +71,6 @@ class SinkingMineWorld(seed: Long = 0L) {
     var wallSide = 0
         private set
     private var wallLock = 0
-    private var flipWasDown = false
 
     // Environment.
     var lavaY = START_LAVA
@@ -83,10 +81,7 @@ class SinkingMineWorld(seed: Long = 0L) {
         private set
 
     /** Where the tide is in its surge cycle. */
-    var surgeStage = SurgeStage.IDLE
-        private set
-    private var nextSurgeStep = FIRST_SURGE_STEP.toLong()
-    private var surgeStep = 0
+    val surgeStage: SurgeStage get() = surge.stage
 
     /** The wall span Moth was beside when it died, or null if it wasn't beside a grip span. */
     var deathGrip: WallSpan? = null
@@ -117,8 +112,9 @@ class SinkingMineWorld(seed: Long = 0L) {
     private var standing: Platform? = null
     private var coyote = 0
     private var jumpBuffer = 0
-    private var jumpWasDown = false
-    private var dashWasDown = false
+    private val jumpPress = Press()
+    private val dashPress = Press()
+    private val flipPress = Press()
     private var canCutJump = false
 
     val heightMeters: Int get() = (bestFeet / UNITS_PER_METER).toInt()
@@ -154,12 +150,7 @@ class SinkingMineWorld(seed: Long = 0L) {
         }
 
     /** Steps until the next surge while [surgeStage] is IDLE or WARNING, else 0. */
-    val stepsToSurge: Int
-        get() = if (surgeStage == SurgeStage.IDLE || surgeStage == SurgeStage.WARNING) {
-            (nextSurgeStep - steps).toInt().coerceAtLeast(0)
-        } else {
-            0
-        }
+    val stepsToSurge: Int get() = surge.stepsToSurge(steps)
 
     /** 0 when the warning starts, 1 when the surge hits. 0 outside the warning. */
     val surgeWarningProgress: Float
@@ -169,12 +160,17 @@ class SinkingMineWorld(seed: Long = 0L) {
     val surgeWarningFinal: Boolean get() = surgeStage == SurgeStage.WARNING && stepsToSurge <= SURGE_FINAL_STEPS
 
     /** 0 to 1 over the 180 ms jump, 0 at other times. */
-    val surgeJumpProgress: Float
-        get() = if (surgeStage == SurgeStage.JUMP) surgeStep / SURGE_JUMP_STEPS.toFloat() else 0f
+    val surgeJumpProgress: Float get() = surge.progress(SurgeStage.JUMP)
 
     /** 0 to 1 over the double-speed stretch after the jump, 0 at other times. */
-    val surgeBurstProgress: Float
-        get() = if (surgeStage == SurgeStage.BURST) surgeStep / SURGE_BURST_STEPS.toFloat() else 0f
+    val surgeBurstProgress: Float get() = surge.progress(SurgeStage.BURST)
+
+    /** The step the next surge hits. Tests move it to reach a surge quickly. */
+    internal var nextSurgeStep: Long
+        get() = surge.nextSurgeStep
+        set(value) {
+            surge.nextSurgeStep = value
+        }
 
     /** The wall span on [side] (-1 left, 1 right) that covers height [y], or null above what is built. */
     fun wallSpanAt(side: Int, y: Float): WallSpan? =
@@ -227,13 +223,21 @@ class SinkingMineWorld(seed: Long = 0L) {
         movePlatforms()
         movePlayer(input)
         collide()
+        // One charge back at every 100 m of best height. A milestone reached with all three held is lost.
+        repeat(milestonesReached(heightMeters, nextFlipRegenMeters)) {
+            nextFlipRegenMeters += FLIP_REGEN_METERS
+            if (flipCharges < MAX_FLIP_CHARGES) {
+                flipCharges++
+                events += MineEvent(EventKind.FLIP_REGAINED, x, centerY)
+            }
+        }
         raiseLava()
         checkDeath()
         if (phase == Phase.PLAYING) {
             ghostPack.step(steps, lavaY, platforms) { events += MineEvent(EventKind.GHOST_LOST, it.x, it.y) }
         }
         followCamera()
-        updateSparks()
+        sparks.step(DT, GRAVITY)
         build()
     }
 
@@ -266,41 +270,52 @@ class SinkingMineWorld(seed: Long = 0L) {
     }
 
     private fun movePlayer(input: MineInput) {
-        val dir = (if (input.right) 1 else 0) - (if (input.left) 1 else 0)
+        val dir = input.direction
         if (dir != 0) facing = dir
-        if (input.jump && !jumpWasDown) jumpBuffer = JUMP_BUFFER
-        jumpWasDown = input.jump
-        if (input.dash && !dashWasDown) tryDash(input.dashDir)
-        dashWasDown = input.dash
-        if (input.flip && !flipWasDown) tryFlip()
-        flipWasDown = input.flip
-        if (flipCooldown > 0) flipCooldown--
-        if (wallLock > 0) wallLock--
-        if (dashCooldown > 0 && --dashCooldown == 0) events += MineEvent(EventKind.DASH_READY, x, centerY)
-
+        readPresses(input)
+        tickTimers()
         if (onGround) standing?.let { x += it.dx }
-        if (dashLeft > 0) {
-            dashLeft--
-            vx = facing * DASH_SPEED
-            vy = 0f
-            if (steps % 2L == 0L) spark(SparkKind.DASH, x - facing * 14f, centerY)
-        } else {
-            runAndFall(dir, input.jump)
-        }
-        if (onGround && dashLeft == 0 && abs(vx) > RUN_DUST_SPEED && steps % RUN_DUST_EVERY == 0L) {
-            spark(SparkKind.DUST, x - facing * HALF_WIDTH, y)
+        if (dashLeft > 0) dashStep() else runAndFall(dir, input.jump)
+        val running = onGround && dashLeft == 0
+        if (running && abs(vx) > RUN_DUST_SPEED && steps % RUN_DUST_EVERY == 0L) {
+            sparks.add(SparkKind.DUST, x - facing * HALF_WIDTH, y)
         }
         x += vx * DT
         y += vy * DT
-        if (x < WALL + HALF_WIDTH || x > WIDTH - WALL - HALF_WIDTH) {
-            x = x.coerceIn(WALL + HALF_WIDTH, WIDTH - WALL - HALF_WIDTH)
+        val inside = x.coerceIn(WALL + HALF_WIDTH, WIDTH - WALL - HALF_WIDTH)
+        if (inside != x) {
+            x = inside
             vx = 0f
         }
     }
 
+    /** Acts on buttons as they go down. A button held over several steps acts once. */
+    private fun readPresses(input: MineInput) {
+        if (jumpPress.down(input.jump)) jumpBuffer = JUMP_BUFFER
+        if (dashPress.down(input.dash) && dashCooldown == 0) {
+            if (input.dashDir != 0) facing = input.dashDir
+            dashLeft = DASH_STEPS
+            dashCooldown = DASH_COOLDOWN
+            events += MineEvent(EventKind.DASH, x, centerY)
+        }
+        if (flipPress.down(input.flip)) tryFlip()
+    }
+
+    private fun tickTimers() {
+        flipCooldown = (flipCooldown - 1).coerceAtLeast(0)
+        wallLock = (wallLock - 1).coerceAtLeast(0)
+        if (dashCooldown > 0 && --dashCooldown == 0) events += MineEvent(EventKind.DASH_READY, x, centerY)
+    }
+
+    private fun dashStep() {
+        dashLeft--
+        vx = facing * DASH_SPEED
+        vy = 0f
+        if (steps % 2L == 0L) sparks.add(SparkKind.DASH, x - facing * 14f, centerY)
+    }
+
     private fun runAndFall(dir: Int, jumpHeld: Boolean) {
-        wallSide = if (!onGround && wallLock == 0 && dir != 0 && holdsWall(dir)) dir else 0
-        if (wallSide != 0 && steps % WALL_DUST_EVERY == 0L) spark(SparkKind.DUST, x + wallSide * HALF_WIDTH, centerY)
+        slideOnWall(dir)
         val accel = when {
             dir == 0 -> if (onGround) GROUND_BRAKE else AIR_BRAKE
             onGround -> GROUND_ACCEL
@@ -311,19 +326,25 @@ class SinkingMineWorld(seed: Long = 0L) {
         var fall = -vy * gravity + GRAVITY * DT
         fall = fall.coerceIn(-JUMP_SPEED * 1.5f, if (wallSide != 0) SLIDE_SPEED else MAX_FALL)
         vy = -fall * gravity
-        if (jumpBuffer > 0) {
-            jumpBuffer--
-            if (onGround || coyote > 0) jump() else if (wallSide != 0) wallJump()
-        }
+        useJumpBuffer()
         // Letting go early makes a shorter hop.
         if (canCutJump && !jumpHeld && vy * gravity > CUT_SPEED) vy = CUT_SPEED * gravity
     }
 
-    /** Pressed against the wall on side [dir] with a grip span beside Moth. Plain wall gives no hold. */
-    private fun holdsWall(dir: Int): Boolean = touchingWall(dir) && wallSpanAt(dir, centerY)?.grip == true
+    /** Pressed into a grip span while in the air: slide. Plain wall gives no hold. */
+    private fun slideOnWall(dir: Int) {
+        val grips = dir != 0 && touchingWall(x, dir) && wallSpanAt(dir, centerY)?.grip == true
+        wallSide = if (!onGround && wallLock == 0 && grips) dir else 0
+        if (wallSide != 0 && steps % WALL_DUST_EVERY == 0L) {
+            sparks.add(SparkKind.DUST, x + wallSide * HALF_WIDTH, centerY)
+        }
+    }
 
-    private fun touchingWall(dir: Int): Boolean =
-        if (dir < 0) x <= WALL + HALF_WIDTH + 1f else x >= WIDTH - WALL - HALF_WIDTH - 1f
+    private fun useJumpBuffer() {
+        if (jumpBuffer == 0) return
+        jumpBuffer--
+        if (onGround || coyote > 0) jump() else if (wallSide != 0) wallJump()
+    }
 
     private fun wallJump() {
         vy = JUMP_SPEED * 0.95f * gravity
@@ -333,7 +354,7 @@ class SinkingMineWorld(seed: Long = 0L) {
         jumpBuffer = 0
         canCutJump = true
         events += MineEvent(EventKind.WALL_JUMP, x, centerY)
-        repeat(3) { spark(SparkKind.DUST, x + wallSide * HALF_WIDTH, y + gravity * 30f) }
+        repeat(3) { sparks.add(SparkKind.DUST, x + wallSide * HALF_WIDTH, y + gravity * 30f) }
     }
 
     private fun tryFlip() {
@@ -352,7 +373,7 @@ class SinkingMineWorld(seed: Long = 0L) {
         // The body flips about its middle, so the contact point moves from one end to the other.
         y += gravity * -HEIGHT
         events += MineEvent(EventKind.FLIP, x, centerY)
-        repeat(8) { spark(SparkKind.FLIP, x, y + gravity * HEIGHT / 2f) }
+        repeat(8) { sparks.add(SparkKind.FLIP, x, y + gravity * HEIGHT / 2f) }
     }
 
     private fun jump() {
@@ -363,25 +384,17 @@ class SinkingMineWorld(seed: Long = 0L) {
         jumpBuffer = 0
         canCutJump = true
         events += MineEvent(EventKind.JUMP, x, y)
-        repeat(3) { spark(SparkKind.DUST, x, y) }
-    }
-
-    private fun tryDash(dashDir: Int) {
-        if (dashCooldown > 0) return
-        if (dashDir != 0) facing = dashDir
-        dashLeft = DASH_STEPS
-        dashCooldown = DASH_COOLDOWN
-        events += MineEvent(EventKind.DASH, x, centerY)
+        repeat(3) { sparks.add(SparkKind.DUST, x, y) }
     }
 
     private fun collide() {
         val prevFeet = y - vy * DT
-        val land = if (vy * gravity <= 0f) landingSlab(prevFeet) else null
+        val land = if (vy * gravity <= 0f) landingSlab(platforms, gravity, x, y, prevFeet) else null
         if (land != null) {
-            val surface = surfaceOf(land)
+            val surface = surfaceOf(land, gravity)
             val impact = -vy * gravity
             if (!onGround) events += MineEvent(EventKind.LAND, x, surface, impact, land)
-            if (!onGround && impact > HARD_LANDING) repeat(4) { spark(SparkKind.DUST, x, surface) }
+            if (!onGround && impact > HARD_LANDING) repeat(4) { sparks.add(SparkKind.DUST, x, surface) }
             y = surface
             vy = 0f
             onGround = true
@@ -395,72 +408,13 @@ class SinkingMineWorld(seed: Long = 0L) {
             if (coyote > 0) coyote--
         }
         bestFeet = max(bestFeet, bodyBottom)
-        regainFlips()
-    }
-
-    /** One charge back at every 100 m of best height. A milestone reached with all three held is lost. */
-    private fun regainFlips() {
-        while (heightMeters >= nextFlipRegenMeters) {
-            nextFlipRegenMeters += FLIP_REGEN_METERS
-            if (flipCharges >= MAX_FLIP_CHARGES) continue
-            flipCharges++
-            events += MineEvent(EventKind.FLIP_REGAINED, x, centerY)
-        }
-    }
-
-    /** The face of a slab the player stands on: its top, or its underside while flipped. */
-    private fun surfaceOf(p: Platform) = if (gravity > 0) p.y else p.y - Platform.THICKNESS
-
-    /** The highest slab whose top the feet crossed this step, or null. */
-    private fun landingSlab(prevFeet: Float): Platform? {
-        var best: Platform? = null
-        for (p in platforms) {
-            if (!p.solid) continue
-            val face = surfaceOf(p)
-            val crossed = if (gravity > 0) prevFeet >= face - LAND_SLACK && y <= face
-            else prevFeet <= face + LAND_SLACK && y >= face
-            if (!crossed) continue
-            if (x + HALF_WIDTH * 0.7f <= p.x || x - HALF_WIDTH * 0.7f >= p.x + p.width) continue
-            // Of the slabs crossed, take the one met first on the way.
-            if (best == null || (gravity > 0 && p.y > best.y) || (gravity < 0 && p.y < best.y)) best = p
-        }
-        return best
     }
 
     private fun raiseLava() {
-        advanceSurgeSchedule()
+        surge.advance(steps)?.let { events += MineEvent(it, x, lavaY) }
         val ahead = max(0f, bodyBottom - lavaY - CATCH_UP_GAP)
-        var speed = min(LAVA_MAX, LAVA_START_SPEED + bestFeet * LAVA_RAMP) + ahead * CATCH_UP_RATE
-        when (surgeStage) {
-            SurgeStage.JUMP -> {
-                lavaY += SURGE_JUMP / SURGE_JUMP_STEPS
-                if (++surgeStep >= SURGE_JUMP_STEPS) startSurgeStage(SurgeStage.BURST)
-            }
-            SurgeStage.BURST -> {
-                speed *= SURGE_BURST_FACTOR
-                if (++surgeStep >= SURGE_BURST_STEPS) startSurgeStage(SurgeStage.IDLE)
-            }
-            else -> Unit
-        }
-        lavaY += speed * DT
-    }
-
-    /** Starts the warning 2 s ahead of a surge, then the surge itself, and picks the next one. */
-    private fun advanceSurgeSchedule() {
-        if (surgeStage == SurgeStage.IDLE && nextSurgeStep - steps <= SURGE_WARNING_STEPS) {
-            startSurgeStage(SurgeStage.WARNING)
-            events += MineEvent(EventKind.SURGE_WARNING, x, lavaY)
-        }
-        if (surgeStage == SurgeStage.WARNING && steps >= nextSurgeStep) {
-            startSurgeStage(SurgeStage.JUMP)
-            nextSurgeStep = steps + SURGE_EVERY_MIN + surgeRandom.nextInt(SURGE_EVERY_MAX - SURGE_EVERY_MIN + 1)
-            events += MineEvent(EventKind.SURGE, x, lavaY)
-        }
-    }
-
-    private fun startSurgeStage(stage: SurgeStage) {
-        surgeStage = stage
-        surgeStep = 0
+        val speed = min(LAVA_MAX, LAVA_START_SPEED + bestFeet * LAVA_RAMP) + ahead * CATCH_UP_RATE
+        lavaY += surge.rise(speed, DT)
     }
 
     private fun checkDeath() {
@@ -468,55 +422,15 @@ class SinkingMineWorld(seed: Long = 0L) {
         val fellOut = bodyBottom < cameraY - FALL_OUT_MARGIN
         if (!swallowed && !fellOut) return
         phase = Phase.GAME_OVER
-        noteGrip()
+        deathGripSide = nearestWall(x)
+        deathGrip = wallSpanAt(deathGripSide, centerY)?.takeIf { it.grip && wallGap(x) <= BESIDE_WALL }
+        if (deathGrip == null) deathGripSide = 0
         events += MineEvent(EventKind.DEATH, x, centerY)
-    }
-
-    /** Remembers the grip span Moth is beside, for the run summary. Plain wall doesn't count. */
-    private fun noteGrip() {
-        val left = x - HALF_WIDTH - WALL
-        val right = WIDTH - WALL - HALF_WIDTH - x
-        val side = if (left <= right) -1 else 1
-        if (min(left, right) > BESIDE_WALL) return
-        val span = wallSpanAt(side, centerY)
-        if (span?.grip != true) return
-        deathGrip = span
-        deathGripSide = side
     }
 
     private fun followCamera() {
         val target = bodyBottom - viewHeight * CAMERA_ANCHOR
         if (target > cameraY) cameraY += (target - cameraY) * CAMERA_EASE
-    }
-
-    private fun spark(kind: SparkKind, px: Float, py: Float) {
-        if (sparks.size >= MAX_SPARKS) return
-        val life = 14 + random.nextInt(14)
-        val vxs = (random.nextFloat() - 0.5f) * 220f
-        val vys = when (kind) {
-            SparkKind.DASH -> 0f
-            SparkKind.FLIP -> 0f
-            SparkKind.DUST -> 20f + random.nextFloat() * 90f
-            else -> 60f + random.nextFloat() * 260f
-        }
-        sparks += Spark(px + (random.nextFloat() - 0.5f) * 20f, py, if (kind == SparkKind.DASH || kind == SparkKind.FLIP) 0f else vxs, vys, life, life, kind)
-    }
-
-    private fun updateSparks() {
-        val it = sparks.iterator()
-        while (it.hasNext()) {
-            val s = it.next()
-            s.x += s.vx * DT
-            s.y += s.vy * DT
-            if (s.kind == SparkKind.SPLASH) s.vy -= GRAVITY * 0.4f * DT
-            if (--s.life <= 0) it.remove()
-        }
-    }
-
-    private fun approach(value: Float, target: Float, delta: Float): Float = when {
-        abs(target - value) <= delta -> target
-        target > value -> value + delta
-        else -> value - delta
     }
 
     companion object {
@@ -569,20 +483,15 @@ class SinkingMineWorld(seed: Long = 0L) {
         const val CATCH_UP_RATE = 0.5f
         const val LAVA_FORGIVENESS = 4f
 
-        /** First surge at 15 s, then one every 12 to 20 s, each after a 2.0 s warning. */
-        const val FIRST_SURGE_STEP = 15 * 60
-        const val SURGE_EVERY_MIN = 12 * 60
-        const val SURGE_EVERY_MAX = 20 * 60
-        const val SURGE_WARNING_STEPS = 2 * 60
-        const val SURGE_FINAL_STEPS = 30
-
-        /** 10 dp on a 360 dp design width, in world units at [WIDTH] 720, over 180 ms. */
-        const val SURGE_JUMP = 20f
-        const val SURGE_JUMP_STEPS = 11
-
-        /** Tuning addition, not in the design: the tide rises at double speed for a second after the jump. */
-        const val SURGE_BURST_FACTOR = 2f
-        const val SURGE_BURST_STEPS = 60
+        const val FIRST_SURGE_STEP = Surge.FIRST_SURGE_STEP
+        const val SURGE_EVERY_MIN = Surge.SURGE_EVERY_MIN
+        const val SURGE_EVERY_MAX = Surge.SURGE_EVERY_MAX
+        const val SURGE_WARNING_STEPS = Surge.SURGE_WARNING_STEPS
+        const val SURGE_FINAL_STEPS = Surge.SURGE_FINAL_STEPS
+        const val SURGE_JUMP = Surge.SURGE_JUMP
+        const val SURGE_JUMP_STEPS = Surge.SURGE_JUMP_STEPS
+        const val SURGE_BURST_FACTOR = Surge.SURGE_BURST_FACTOR
+        const val SURGE_BURST_STEPS = Surge.SURGE_BURST_STEPS
 
         /** How far from a wall counts as beside it, for the death cause. */
         const val BESIDE_WALL = 60f
@@ -596,11 +505,68 @@ class SinkingMineWorld(seed: Long = 0L) {
         const val FALL_OUT_MARGIN = 60f
         const val BUILD_AHEAD = 500f
         const val PRUNE_BEHIND = 300f
-        const val MAX_SPARKS = 160
+        const val MAX_SPARKS = Sparks.MAX
         private const val RUN_DUST_SPEED = 300f
         private const val RUN_DUST_EVERY = 12L
         private const val WALL_DUST_EVERY = 5L
         private const val SPARK_SEED = 0x5EED5L
         private const val SURGE_SEED = 0x5E46EL
     }
+}
+
+/** How many 100 m flip milestones, starting at [next], a best height of [meters] has reached. */
+internal fun milestonesReached(meters: Int, next: Int): Int =
+    if (meters < next) 0 else (meters - next) / SinkingMineWorld.FLIP_REGEN_METERS + 1
+
+/** True on the step a button goes down, false while it stays held. */
+private class Press {
+    private var was = false
+
+    fun down(now: Boolean): Boolean = (now && !was).also { was = now }
+}
+
+private fun approach(value: Float, target: Float, delta: Float): Float = when {
+    abs(target - value) <= delta -> target
+    target > value -> value + delta
+    else -> value - delta
+}
+
+private fun touchingWall(x: Float, dir: Int): Boolean = if (dir < 0) {
+    x <= SinkingMineWorld.WALL + SinkingMineWorld.HALF_WIDTH + 1f
+} else {
+    x >= SinkingMineWorld.WIDTH - SinkingMineWorld.WALL - SinkingMineWorld.HALF_WIDTH - 1f
+}
+
+/** Distances from the body to the left and right walls. */
+private fun leftGap(x: Float) = x - SinkingMineWorld.HALF_WIDTH - SinkingMineWorld.WALL
+private fun rightGap(x: Float) = SinkingMineWorld.WIDTH - SinkingMineWorld.WALL - SinkingMineWorld.HALF_WIDTH - x
+
+/** -1 when the left wall is nearer, 1 for the right. */
+private fun nearestWall(x: Float) = if (leftGap(x) <= rightGap(x)) -1 else 1
+private fun wallGap(x: Float) = min(leftGap(x), rightGap(x))
+
+/** The face of a slab the player stands on: its top, or its underside while flipped. */
+internal fun surfaceOf(p: Platform, gravity: Int) = if (gravity > 0) p.y else p.y - Platform.THICKNESS
+
+/** The slab whose face the feet crossed this step, the first one met on the way, or null. */
+internal fun landingSlab(platforms: List<Platform>, gravity: Int, x: Float, feet: Float, prevFeet: Float): Platform? {
+    var best: Platform? = null
+    for (p in platforms) {
+        val metFirst = best == null || (if (gravity > 0) p.y > best.y else p.y < best.y)
+        if (lands(p, gravity, x, feet, prevFeet) && metFirst) best = p
+    }
+    return best
+}
+
+private fun lands(p: Platform, gravity: Int, x: Float, feet: Float, prevFeet: Float): Boolean {
+    val face = surfaceOf(p, gravity)
+    val slack = SinkingMineWorld.LAND_SLACK
+    val crossed = if (gravity > 0) {
+        prevFeet >= face - slack && feet <= face
+    } else {
+        prevFeet <= face + slack && feet >= face
+    }
+    val reach = SinkingMineWorld.HALF_WIDTH * 0.7f
+    val under = x + reach > p.x && x - reach < p.x + p.width
+    return p.solid && crossed && under
 }

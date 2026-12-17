@@ -10,6 +10,9 @@ class MineInput {
     /** Direction of a dash flick, -1 or 1. 0 dashes the way the player faces. */
     var dashDir = 0
     var flip = false
+
+    /** -1 for left, 1 for right, 0 for neither or both. */
+    val direction: Int get() = (if (right) 1 else 0) - (if (left) 1 else 0)
 }
 
 enum class PlatformKind {

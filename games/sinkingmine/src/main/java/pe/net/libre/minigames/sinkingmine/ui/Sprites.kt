@@ -10,58 +10,50 @@ import androidx.compose.ui.graphics.ColorMatrix
 import androidx.compose.ui.graphics.FilterQuality
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.drawscope.DrawScope
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.imageResource
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntSize
 import pe.net.libre.minigames.sinkingmine.R
 import kotlin.math.roundToInt
 
-/** Every bitmap the game draws, decoded once. */
+/** Every bitmap the game draws, decoded once. [load] turns a drawable id into its bitmap. */
 @Immutable
-class Sprites(
-    val idle: ImageBitmap, val run: ImageBitmap, val jump: ImageBitmap, val wallSlide: ImageBitmap,
-    val dash: ImageBitmap, val flipped: ImageBitmap, val dead: ImageBitmap,
-    val platform: ImageBitmap, val wall: ImageBitmap, val hazard: ImageBitmap,
-    val bg: ImageBitmap, val bgFlipped: ImageBitmap,
-    val iconJump: ImageBitmap, val iconGhost: ImageBitmap, val iconFlip: ImageBitmap, val iconPause: ImageBitmap,
-    val iconDash: ImageBitmap,
-    val dashStreak: ImageBitmap, val dustPuff: ImageBitmap, val flipRing: ImageBitmap,
-    val deathShards: ImageBitmap, val sparkle: ImageBitmap, val swirl: ImageBitmap,
-    val logo: ImageBitmap,
-)
+class Sprites(load: (Int) -> ImageBitmap) {
+    val idle = load(R.drawable.moth_idle)
+    val run = load(R.drawable.moth_run)
+    val jump = load(R.drawable.moth_jump)
+    val wallSlide = load(R.drawable.moth_wall_slide)
+    val dash = load(R.drawable.moth_dash)
+    val flipped = load(R.drawable.moth_flipped)
+    val dead = load(R.drawable.moth_dead)
+    val platform = load(R.drawable.platform_trim)
+    val wall = load(R.drawable.wall_tile)
+    val hazard = load(R.drawable.hazard_trim)
+    val bg = load(R.drawable.bg_shaft)
+    val bgFlipped = load(R.drawable.bg_shaft_flipped)
+    val iconJump = load(R.drawable.icon_jump)
+    val iconGhost = load(R.drawable.icon_ghost)
+    val iconFlip = load(R.drawable.icon_flip)
+    val iconPause = load(R.drawable.icon_pause)
+    val iconDash = load(R.drawable.icon_dash)
+    val dashStreak = load(R.drawable.vfx_dash_streak)
+    val dustPuff = load(R.drawable.vfx_dust_puff)
+    val flipRing = load(R.drawable.vfx_flip_ring)
+    val deathShards = load(R.drawable.vfx_death_shards)
+    val sparkle = load(R.drawable.vfx_pickup_sparkle)
+    val swirl = load(R.drawable.vfx_spawn_swirl)
+    val logo = load(R.drawable.logo_trim)
+}
 
 @Composable
 fun rememberSprites(): Sprites {
-    val a = ImageBitmap.imageResource(R.drawable.moth_idle)
-    val b = ImageBitmap.imageResource(R.drawable.moth_run)
-    val c = ImageBitmap.imageResource(R.drawable.moth_jump)
-    val d = ImageBitmap.imageResource(R.drawable.moth_wall_slide)
-    val e = ImageBitmap.imageResource(R.drawable.moth_dash)
-    val f = ImageBitmap.imageResource(R.drawable.moth_flipped)
-    val g = ImageBitmap.imageResource(R.drawable.moth_dead)
-    val h = ImageBitmap.imageResource(R.drawable.platform_trim)
-    val i = ImageBitmap.imageResource(R.drawable.wall_tile)
-    val j = ImageBitmap.imageResource(R.drawable.hazard_trim)
-    val k = ImageBitmap.imageResource(R.drawable.bg_shaft)
-    val l = ImageBitmap.imageResource(R.drawable.bg_shaft_flipped)
-    val icons = listOf(
-        R.drawable.icon_jump, R.drawable.icon_ghost, R.drawable.icon_flip, R.drawable.icon_pause, R.drawable.icon_dash,
-    ).map { ImageBitmap.imageResource(it) }
-    val fx = listOf(
-        R.drawable.vfx_dash_streak, R.drawable.vfx_dust_puff, R.drawable.vfx_flip_ring,
-        R.drawable.vfx_death_shards, R.drawable.vfx_pickup_sparkle, R.drawable.vfx_spawn_swirl,
-    ).map { ImageBitmap.imageResource(it) }
-    val logo = ImageBitmap.imageResource(R.drawable.logo_trim)
-    return remember(a) {
-        Sprites(
-            a, b, c, d, e, f, g, h, i, j, k, l,
-            icons[0], icons[1], icons[2], icons[3], icons[4],
-            fx[0], fx[1], fx[2], fx[3], fx[4], fx[5], logo,
-        )
-    }
+    val resources = LocalContext.current.resources
+    return remember(resources) { Sprites { ImageBitmap.imageResource(resources, it) } }
 }
 
-/** Draws [image] into the box at ([x], [y]) of [w] x [h] pixels. */
+/** Draws [image] into the box at ([x], [y]) of [w] x [h] pixels. Mirrors [DrawScope.drawImage]'s own long list. */
+@Suppress("LongParameterList")
 fun DrawScope.drawSprite(
     image: ImageBitmap,
     x: Float,

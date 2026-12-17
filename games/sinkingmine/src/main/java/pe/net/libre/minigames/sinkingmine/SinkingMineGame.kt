@@ -46,14 +46,7 @@ object SinkingMineGame : MiniGame {
         val menu = vm.menu
         val result = vm.result
 
-        BackHandler {
-            when {
-                result != null -> vm.toMenu()
-                vm.started -> if (vm.paused) vm.resume() else vm.pause()
-                menu.screen != MineScreen.MENU -> menu.toMenu()
-                else -> leave()
-            }
-        }
+        BackHandler { back(vm, leave) }
         val palette = if (vm.settings.colorblind) MinePalette.Colorblind else MinePalette.Default
         CompositionLocalProvider(LocalMinePalette provides palette) {
             Box(Modifier.fillMaxSize()) {
@@ -72,6 +65,16 @@ object SinkingMineGame : MiniGame {
                     MenuFlow(menu)
                 }
             }
+        }
+    }
+
+    /** System back: summary to menu, play to pause and back, a menu page to the menu, the menu to the picker. */
+    private fun back(vm: SinkingMineViewModel, leave: () -> Unit) {
+        when {
+            vm.result != null -> vm.toMenu()
+            vm.started -> if (vm.paused) vm.resume() else vm.pause()
+            vm.menu.screen != MineScreen.MENU -> vm.menu.toMenu()
+            else -> leave()
         }
     }
 

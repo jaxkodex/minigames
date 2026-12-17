@@ -232,7 +232,7 @@ class RulesTest {
 
     /** A world whose surge is due at [step], with Moth idle on the floor and the tide rising at its base speed. */
     private fun surgeAt(step: Long): SinkingMineWorld = bare().also {
-        SinkingMineWorld::class.java.getDeclaredField("nextSurgeStep").apply { isAccessible = true }.setLong(it, step)
+        it.nextSurgeStep = step
     }
 
     @Test

@@ -87,7 +87,7 @@ fun PlayScreen(
 /** The HUD and its buttons. The whole layer fades out over 300 to 700 ms of the death. */
 @Composable
 private fun HudLayer(vm: SinkingMineViewModel, sprites: Sprites, reducedMotion: Boolean, screenHeight: Dp) {
-    Box(Modifier.fillMaxSize().graphicsLayer { alpha = vm.hudAlpha() }) {
+    Box(Modifier.fillMaxSize().graphicsLayer { alpha = vm.hudAlpha }) {
         Box(Modifier.fillMaxSize().safeDrawingPadding()) {
             HudRows(vm.hud, sprites, reducedMotion = reducedMotion)
             if (vm.showHints && vm.running && !vm.dying) GestureHints(Modifier.align(Alignment.BottomCenter))

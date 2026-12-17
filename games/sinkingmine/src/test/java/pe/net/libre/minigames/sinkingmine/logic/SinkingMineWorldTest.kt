@@ -185,8 +185,9 @@ class SinkingMineWorldTest {
             path.zipWithNext { a, b ->
                 val dx = abs((b.anchorX + b.width / 2f) - (a.anchorX + a.width / 2f))
                 val touching = a.width / 2f + b.width / 2f
-                assertTrue("seed $seed: rows ${a.y}->${b.y} stack in one column (dx $dx)", dx >= touching * LevelGenerator.MIN_SHIFT - 0.5f)
-                assertTrue("seed $seed: rows ${a.y}->${b.y} too far apart (dx $dx)", dx <= LevelGenerator.MAX_SHIFT + 0.5f)
+                val rows = "seed $seed: rows ${a.y}->${b.y}"
+                assertTrue("$rows stack in one column (dx $dx)", dx >= touching * LevelGenerator.MIN_SHIFT - 0.5f)
+                assertTrue("$rows too far apart (dx $dx)", dx <= LevelGenerator.MAX_SHIFT + 0.5f)
                 assertTrue(b.y - a.y <= LevelGenerator.MAX_GAP + 0.01f)
                 // Against a wall at most twice in a row, never a ladder up one side.
                 val atWall = b.anchorX <= SinkingMineWorld.WALL + LevelGenerator.MARGIN + 1f ||

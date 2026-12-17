@@ -87,13 +87,13 @@ class SinkingMineViewModelDeathTest {
     @Test
     fun theHudFadesBetween300And700Ms() {
         val vm = vm()
-        assertEquals(1f, vm.hudAlpha(), 0f)
+        assertEquals(1f, vm.hudAlpha, 0f)
         vm.untilDeath()
-        assertEquals(1f, vm.hudAlpha(), 0f)
+        assertEquals(1f, vm.hudAlpha, 0f)
         repeat(30) { vm.step() }
-        assertTrue("at 500 ms the HUD is part way", vm.hudAlpha() in 0.05f..0.95f)
+        assertTrue("at 500 ms the HUD is part way", vm.hudAlpha in 0.05f..0.95f)
         repeat(20) { vm.step() }
-        assertEquals(0f, vm.hudAlpha(), 0f)
+        assertEquals(0f, vm.hudAlpha, 0f)
     }
 
     @Test
