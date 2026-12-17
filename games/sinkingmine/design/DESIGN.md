@@ -55,7 +55,7 @@ its top edge, everything that kills is coral and striped. Dark only; the light m
 Colorblind palette: grip #0072B2, hazard white with black 45-degree stripes, surge line #E69F00,
 flip #CC79A7. Spacing 4, 8, 12, 16, 24, 32 dp, screen margin 24 dp. Type: JetBrains Mono for
 numbers and in-game text, Nunito for menus. In code the play screen reads every color from `MinePalette` (`ui/MinePalette.kt`), a game-only
-palette with the tokens above. `MinePalette.Colorblind` holds the replacements and is not wired to a setting yet.
+palette with the tokens above. `MinePalette.Colorblind` holds the replacements. The Colorblind mode toggle is saved but nothing reads it yet.
 Fonts are in `ui/MineType.kt`: JetBrains Mono for numbers and in-game text, Nunito (variable font) for labels.
 
 ## Controls
@@ -182,6 +182,35 @@ reduced motion; haptics and sound have their own toggles and are never the only 
   notched wall"), then rows Best, Time, Ghosts outlasted ("9 / 14"), Flips used; Retry in one
   tap, and Menu. Moth lies half-submerged in the tide over the full shaft background.
 - Picker card: shaft, a platform, Moth idle and the hazard strip.
+- Pause: PAUSED, "N M · K GHOSTS LEFT", Resume (cyan outline), Restart, Quit to picker.
+
+### Outside active play (decided in code)
+
+- **Daily shaft.** The seed is the local date as yyyyMMdd (a `Long`), the card shows MMDD and the whole hours left
+  until local midnight, rounded up (`logic/Daily.kt`; the date and time come in as arguments). One finished run
+  marks the day done: the card reads "Daily shaft done · next in Nh" and can't be tapped. A run abandoned halfway
+  doesn't count. The result also goes on the normal board. Storage keeps the last done date and the best height per
+  date. **Retry after a daily run starts a normal random run**, since the day is done; Restart in the pause screen
+  repeats the daily shaft, because that run isn't finished.
+- **Onboarding.** Four steps (Move, Jump, Dash, Flip), each with the gesture drawn over the shaft scene: the floating
+  stick, the jump ring that grows while held, a ring flicked across the right half, the flip button with a ring.
+  The renders show no Next button and no Dash step (they skip 14), so Next/Done is a small button at the bottom
+  centre and the Dash caption is written to match the others. It shows before the first run and from How to play.
+  "Seen" is saved; anyone who has already started a run counts as having seen it. Back and Skip both leave it, and
+  only finishing or skipping from the first-run flow starts the run.
+- **Settings.** Music and Effects sliders (0 to 100, default 60 and 80), Haptics, Colorblind mode, Reduced motion, all
+  saved in the game's storage (`data/MineSettings.kt`, read from `SinkingMineViewModel.settings`). **The game has no
+  audio yet**, so the sliders only keep the choice, and a note under them says sound is coming. Toggles show a check
+  (on) or a dash (off) in the thumb, not only a color. Reset best height asks first and clears the board and the best
+  run's ghost count, not the settings or the daily record.
+- **Pause.** Only Resume resumes. A tap outside the buttons does nothing, and so does the pause button underneath.
+- **Run summary.** The cause line reads "Caught by the tide at the 3rd notched wall." when Moth died beside a grip
+  span, else "Caught by the tide at 412 m.". The Ghosts outlasted row shows a gain over the ghost count of the run
+  that set the best height. A first run has no old best, so it shows NEW BEST with no gain. Timeline from when the
+  summary appears (700 ms into the death sequence): dark overlay and height count-up 0 to 400 ms, rows and the chip
+  from 400 ms (rows 60 ms apart, 12 dp rise), Retry focused and buttons live at 700 ms. Retry slides the summary
+  down in 160 ms, then starts the run. The summary is drawn over the frozen play screen, so the game stays composed
+  beneath it.
 
 ## Where the code differs (as of 17 Dec 2026, updated after the play-screen pass)
 
@@ -203,17 +232,19 @@ pass (piece B); work that still needs doing is named in the row.
 | Motion haptics: dash click, wall-jump tick, death long buzz | Dash click and fall, wall-jump click, death double thud. The new events (ghost lost, flip regained, dash ready, warning, surge) have no haptic | tuning |
 | Dash trail: 3 copies | 6 copies | tuning |
 | Screen shake under 4 dp | Up to 20 world units, about 10 dp | over the design limit |
-| Run summary cause line | The rules record whether Moth died beside a grip span and its number (`deathBesideGrip`, `deathGripOrdinal`). The text is still the generic line | rules done, text missing |
+| Run summary cause line | Done: "Caught by the tide at the 3rd notched wall." with correct ordinals, else "at X m." (`logic/RunSummary.kt`) | done |
 | Stick 24 dp dead zone, 56 dp radius | Done | done |
 | Dash flick at least 600 dp/s | Done: speed from the pointer path, 16 dp minimum travel | done |
 | Flip button 520 dp from the top | Done: 64 dp, centre at 65% of the screen height, 14 dp from the right edge, with buttons-win touch priority | done |
 | Pause 56 dp | Done: 56 dp, fires on release inside its area, 8 dp dead margin | done |
 | Flip haptic: double tick | Spin effect | tuning |
-| Fonts JetBrains Mono and Nunito | Done on the play screen. The menu, summary and pause screens still use the system fonts | partly missing |
-| Violet #B58CFF, coral #FF4D6D | Done in `MinePalette`. The menu and summary screens still use their own literals | partly missing |
-| Menu: Daily shaft, Settings, How to play | Play and Picker only | missing |
-| Onboarding, 4 steps and hints | The "MOVE" and "JUMP / DASH" hints show for the first 3 runs. The 4-step onboarding is still missing | partly missing |
-| Settings screen | None, so no way to turn off haptics | missing |
-| Reduced motion and colorblind modes | None | missing |
-| Sound | None | missing |
-| Game over: ghosts outlasted, taps ignored until Retry | Shows "Ghosts outlasted" and flips; no tap lock checked. The old death pop and fall are removed; the death sequence is still to rebuild | partly missing |
+| Fonts JetBrains Mono and Nunito | Done on every screen: menu, settings, onboarding, pause and summary use Nunito for labels and JetBrains Mono for numbers | done |
+| Violet #B58CFF, coral #FF4D6D | Done in `MinePalette`; the menu, settings, onboarding, pause and summary screens read it too, with no color literals | done |
+| Menu: Daily shaft, Settings, How to play | Done: logo, scene with Moth (hovering) and two ghosts, BEST card (`--` with no best), Play, Daily shaft card, Settings, How to play. Quit to picker moved to the pause screen and system back | done |
+| Onboarding, 4 steps and hints | Done: 4 steps drawn as gestures, Skip and Next/Done, shown before the first run and from How to play. The in-run hints show for the first 3 runs | done |
+| Settings screen | Done: sliders, Haptics, Colorblind, Reduced motion, Reset best height with a confirm step, Privacy and credits. The values are saved. **Haptics, Colorblind and Reduced motion are not read by the play side yet** | partly missing |
+| Reduced motion and colorblind modes | The toggles exist and are saved; no screen reads them yet | missing |
+| Sound | None. The Music and Effects sliders save a value and the settings screen says sound is coming | missing |
+| Game over: ghosts outlasted, taps ignored until Retry | Done on the summary: count-up, staggered rows, chip pop, taps ignored for 700 ms after it appears, Retry focus, 160 ms slide-down on Retry, ghost gain row. The death sequence before it (flash, zoom, tipping Moth, hand-off at 700 ms) is piece C | partly missing |
+| Pause screen: PAUSED, "N M · K GHOSTS LEFT", Resume, Restart, Quit to picker | Done; tap outside does nothing | done |
+| Picker card hazard strip | Done in `SinkingMineThumbnail` | done |
