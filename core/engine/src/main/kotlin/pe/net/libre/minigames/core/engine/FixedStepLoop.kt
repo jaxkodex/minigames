@@ -15,6 +15,13 @@ class FixedStepLoop(
     private var lastFrame = -1L
     private var pending = 0L
 
+    /**
+     * How far the current frame sits between the last step and the next, from 0 to 1. A renderer
+     * blends the previous and current positions by this, so motion stays smooth on 90 and 120 Hz
+     * screens where several frames share one step.
+     */
+    val alpha: Float get() = pending.toFloat() / stepNanos
+
     /** Forget the previous frame. Call when play resumes, so the pause isn't counted. */
     fun reset() {
         lastFrame = -1L

@@ -101,6 +101,8 @@ dependencies {
     implementation(project(":games:slidepuzzle"))
     implementation(project(":games:minesweeper"))
     implementation(project(":games:asteroids"))
+    implementation(project(":games:pipes"))
+    implementation(project(":games:sinkingmine"))
 
     implementation(platform(libs.androidx.compose.bom))
     implementation(libs.androidx.activity.compose)
