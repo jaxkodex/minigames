@@ -60,8 +60,9 @@ class FlipArrow {
     var down = 1
         private set
 
-    fun onFlip(gravity: Int) {
-        age = 0
+    /** With [instant] (reduced motion) the arrow is fully drawn at once and only fades out. */
+    fun onFlip(gravity: Int, instant: Boolean = false) {
+        age = if (instant) DRAW_TO else 0
         down = gravity
     }
 

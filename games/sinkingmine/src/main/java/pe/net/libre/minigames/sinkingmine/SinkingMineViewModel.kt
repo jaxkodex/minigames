@@ -1,26 +1,31 @@
 package pe.net.libre.minigames.sinkingmine
 
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.lifecycle.ViewModel
 import pe.net.libre.minigames.core.engine.FixedStepLoop
 import pe.net.libre.minigames.sinkingmine.data.Store
+import pe.net.libre.minigames.sinkingmine.fx.HapticPatterns
 import pe.net.libre.minigames.sinkingmine.fx.MineCues
 import pe.net.libre.minigames.sinkingmine.fx.MineFx
 import pe.net.libre.minigames.sinkingmine.logic.EventKind
 import pe.net.libre.minigames.sinkingmine.logic.MineEvent
-import pe.net.libre.minigames.sinkingmine.logic.Phase
 import pe.net.libre.minigames.sinkingmine.logic.MineInput
 import pe.net.libre.minigames.sinkingmine.logic.SinkingMineWorld
+import pe.net.libre.minigames.sinkingmine.logic.SurgeStage
 import kotlin.random.Random
 
 /** Haptics, and later sound. The screen plugs one in while the game is showing. */
 interface MineFeedback {
     fun event(e: MineEvent)
 
-    /** The slime is close. [urgency] runs from 0 to 1. */
-    fun heartbeat(urgency: Float)
+    /** One pulse of the surge warning, on the schedule of [HapticPatterns.surgeWarningPulse]. */
+    fun surgeWarningPulse()
+
+    /** The single tick of a Retry tap. */
+    fun retry()
 
     fun stop()
 }
@@ -64,16 +69,22 @@ class SinkingMineViewModel(private val store: Store) : ViewModel() {
     var fx = MineFx()
         private set
 
-    /** Steps left in which the rules stand still, so a hit lands with weight. */
-    private var hitstop = 0
-
     /** Ghost visibility and the flip arrow: drawing state that the rules never read. */
     val cues = MineCues()
 
     var feedback: MineFeedback? = null
-    private var beatIn = 0
 
-    /** 0 is the normal shaft, 1 the violet flipped one. Moves over [FADE_STEPS] steps (about 250 ms). */
+    /**
+     * The reduced-motion setting. Set from `PlayScreen`. It takes the shake, flash, zoom, flip spin and squash out
+     * of what the play screen does, and cuts the death sequence to a 200 ms fade.
+     */
+    var reducedMotion = false
+        set(value) {
+            field = value
+            fx.reducedMotion = value
+        }
+
+    /** 0 is the normal shaft, 1 the violet flipped one. Moves over [FADE_STEPS] steps (260 ms), at once if reduced. */
     var flipFade = 0f
         private set
 
@@ -83,8 +94,32 @@ class SinkingMineViewModel(private val store: Store) : ViewModel() {
         private set
     var paused by mutableStateOf(false)
         private set
+
+    /**
+     * The run's result. It is null while the run lasts and for the first 700 ms of the death sequence (at once
+     * with reduced motion). When it appears the summary takes over: it is shown over the play screen, which keeps
+     * drawing the frozen shaft and the dark overlay until [deathMillis] reaches the end of the sequence.
+     */
     var result by mutableStateOf<RunResult?>(null)
         private set
+
+    /** True from the moment the tide touches Moth. Input is locked from then on. */
+    var dying by mutableStateOf(false)
+        private set
+
+    /**
+     * Milliseconds since the tide touched Moth, 0 while Moth lives, and held at the end of the sequence (1400 ms,
+     * 200 ms with reduced motion). The summary's count-up (700 to 1100), row slide and best chip (1100 to 1400) key
+     * off this, so they line up with the dark overlay that the play screen draws.
+     */
+    var deathMillis by mutableIntStateOf(0)
+        private set
+
+    /** True once the summary takes taps: after the hand-off, so a late flick can't skip anything. */
+    val tapsOpen: Boolean get() = result != null && deathMillis >= fx.death.tapsMs
+
+    /** 1 while the run lasts, down to 0 over 300 to 700 ms of the death. Read it where it draws, not in composition. */
+    fun hudAlpha(): Float = if (dying) fx.death.hudAlpha(deathMillis.toFloat()) else 1f
 
     /** True during the first [Store.HINT_RUNS] runs on this device. */
     var showHints by mutableStateOf(false)
@@ -98,7 +133,7 @@ class SinkingMineViewModel(private val store: Store) : ViewModel() {
     private var releaseJumpAfterStep = false
     private var viewHeight = SinkingMineWorld.DEFAULT_VIEW_HEIGHT
 
-    val running: Boolean get() = started && !paused && result == null
+    val running: Boolean get() = started && !paused && (result == null || deathMillis < fx.death.totalMs)
 
     fun start() {
         if (!started) beginRun()
@@ -116,8 +151,9 @@ class SinkingMineViewModel(private val store: Store) : ViewModel() {
 
     fun newGame(autoStart: Boolean = true) {
         world = SinkingMineWorld(seed = Random.nextLong()).also { it.viewHeight = viewHeight }
-        fx = MineFx()
-        hitstop = 0
+        fx = MineFx().also { it.reducedMotion = reducedMotion }
+        dying = false
+        deathMillis = 0
         flipFade = 0f
         hud = hudOf(world)
         result = null
@@ -129,17 +165,11 @@ class SinkingMineViewModel(private val store: Store) : ViewModel() {
     }
 
     fun step() {
-        if (hitstop > 0) {
-            hitstop--
-            world.hold()
-            fx.hold()
-            return
-        }
         if (fx.dying) {
-            // The rules have stopped. Let the fall play out before the result screen.
+            // The rules have stopped. The tide and the camera play out the death while the result waits for its moment.
             world.step(input)
             fx.step(world)
-            if (fx.deathDone && result == null) finish()
+            advanceDeath()
             return
         }
         input.flip = pulseFlip
@@ -150,16 +180,20 @@ class SinkingMineViewModel(private val store: Store) : ViewModel() {
             feedback?.event(e)
             when (e.kind) {
                 EventKind.DEATH -> {
-                    hitstop = DEATH_HITSTOP
+                    dying = true
                     releaseControls()
                 }
-                EventKind.FLIP -> cues.flipArrow.onFlip(world.gravity)
+                EventKind.FLIP -> cues.flipArrow.onFlip(world.gravity, reducedMotion)
                 else -> Unit
             }
         }
         fx.step(world)
+        if (fx.dying) {
+            advanceDeath()
+            return
+        }
         stepCues(world)
-        heartbeat()
+        surgeWarning()
         pulseFlip = false
         pulseDash = false
         if (releaseJumpAfterStep) {
@@ -167,9 +201,17 @@ class SinkingMineViewModel(private val store: Store) : ViewModel() {
             releaseJumpAfterStep = false
         }
         val target = if (world.gravity < 0) 1f else 0f
-        flipFade += (target - flipFade).coerceIn(-1f / FADE_STEPS, 1f / FADE_STEPS)
+        val move = if (reducedMotion) 1f else 1f / FADE_STEPS
+        flipFade += (target - flipFade).coerceIn(-move, move)
         val now = hudOf(world)
         if (now != hud) hud = now
+    }
+
+    /** Moves the death clock and hands over to the summary when its time comes. */
+    private fun advanceDeath() {
+        val ms = fx.deathMs
+        deathMillis = minOf(ms.toInt(), fx.death.totalMs)
+        if (result == null && ms >= fx.death.handoffMs) finish()
     }
 
     private fun stepCues(w: SinkingMineWorld) {
@@ -177,17 +219,11 @@ class SinkingMineViewModel(private val store: Store) : ViewModel() {
         cues.ghosts.step(w.ghosts, w.cameraY + w.viewHeight / 2f, w.viewHeight / 2f)
     }
 
-    /** Beats faster as the slime closes in. Silent while it's out of [SinkingMineWorld.DANGER_GAP]. */
-    private fun heartbeat() {
-        if (world.phase != Phase.PLAYING) return
-        val urgency = world.danger
-        if (urgency <= 0f) {
-            beatIn = 0
-            return
+    /** A soft pulse every 500 ms through the warning, every 250 ms in its last 500 ms. */
+    private fun surgeWarning() {
+        if (world.surgeStage == SurgeStage.WARNING && HapticPatterns.surgeWarningPulse(world.stepsToSurge)) {
+            feedback?.surgeWarningPulse()
         }
-        if (--beatIn > 0) return
-        feedback?.heartbeat(urgency)
-        beatIn = (BEAT_SLOW - (BEAT_SLOW - BEAT_FAST) * urgency).toInt()
     }
 
     private fun finish() {
@@ -200,7 +236,8 @@ class SinkingMineViewModel(private val store: Store) : ViewModel() {
     }
 
     fun pause() {
-        if (started && result == null) {
+        // The death sequence can't be paused: input is locked and the summary is on its way.
+        if (started && result == null && !dying) {
             paused = true
             feedback?.stop()
             releaseControls()
@@ -213,11 +250,20 @@ class SinkingMineViewModel(private val store: Store) : ViewModel() {
 
     /** Left thumb: -1, 0 or 1 for the stick's horizontal push. */
     fun steer(dir: Int) {
+        if (dying) return
         input.left = dir < 0
         input.right = dir > 0
     }
 
+    /** The Retry button. Ignored until the summary takes taps. */
+    fun retry() {
+        if (!tapsOpen) return
+        feedback?.retry()
+        newGame()
+    }
+
     fun holdJump(down: Boolean) {
+        if (dying) return
         if (down) {
             input.jump = true
             releaseJumpAfterStep = false
@@ -227,11 +273,13 @@ class SinkingMineViewModel(private val store: Store) : ViewModel() {
     }
 
     fun flick(dir: Int) {
+        if (dying) return
         input.dashDir = dir
         pulseDash = true
     }
 
     fun flip() {
+        if (dying) return
         pulseFlip = true
     }
 
@@ -259,10 +307,7 @@ class SinkingMineViewModel(private val store: Store) : ViewModel() {
     )
 
     companion object {
-        const val FADE_STEPS = 15
-        private const val DEATH_HITSTOP = 6
-
-        private const val BEAT_SLOW = 54
-        private const val BEAT_FAST = 26
+        /** The violet tint and edge bars ease in over the 260 ms of the flip. */
+        const val FADE_STEPS = MineFx.FLIP_STEPS
     }
 }

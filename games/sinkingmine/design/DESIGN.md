@@ -94,8 +94,8 @@ Kept in screen space; it never flips. Top 120 dp, center clear.
   a climbing bot to check that all three states occur.
 - Gauge position (decided in code): the marker runs along the rail from the top (tide touching) to the
   bottom (a third of a screen or more away), so the three states sit at about 0.3 and 0.7 of the rail. The
-  rail is at x 22 dp, 24 x 240 dp, 118 dp under the chips. The old red glow at the bottom edge is gone; the
-  gauge and the heartbeat haptic carry that warning.
+  rail is at x 22 dp, 24 x 240 dp, 118 dp under the chips. The old red glow at the bottom edge and the heartbeat haptic are gone; the
+  gauge carries that warning.
 - Pause: 56 dp.
 
 ## World
@@ -107,7 +107,9 @@ Kept in screen space; it never flips. Top 120 dp, center clear.
   2 s before a surge; surge, it jumps up 10 dp in 180 ms with chevrons on the edge.
 - Surge schedule (decided in code): the first surge comes at 15 s, then one every 12 to 20 s from the
   seeded run. The warning is 2.0 s, the last 0.5 s of it flagged. The jump is 20 world units (10 dp on
-  the 360 dp design width, 720 units wide) over 180 ms. After the jump the tide rises at double speed
+  the 360 dp design width, 720 units wide) over 180 ms. The rules move the tide in a straight line; the drawn edge
+  follows ease-out-back (`SurgeMotion`), so for those 180 ms it runs ahead of the kill line by up to 6 dp and ends
+  1 dp past it before it settles. After the jump the tide rises at double speed
   for 1 s. **The speed burst is a tuning addition, not in the canvas.**
 - Walls (decided in code): each side is a column of spans, plain or grip. The first 1200 to 1400 units
   are grip on both sides. After that each block of 500 to 1400 units has grip on at least one side, so
@@ -139,9 +141,15 @@ the "up" side. The hazard gauge marker stays at the bottom.
 
 14 per run, atmosphere only (decided in code). They start staggered on the floor and hop up the path
 slabs, resting a random time between hops, and they never touch Moth or each other. Each keeps a lead
-over the tide that shrinks to nothing at its own moment between 20 s and 250 s, so the tide catches
+over the tide (350 to 2100 units at the start) that shrinks to nothing at its own moment between 20 s and 250 s, so the tide catches
 them one at a time: a few in the first minute, most by minute four. A ghost is caught when the tide
-reaches its feet. Its death lasts 900 ms, then it is removed. The score is height only.
+reaches its feet.
+
+Spread (decided in code): with one lead range of 700 to 1500 units, three to twelve ghosts shared a slab for three
+quarters of a run. Now a ghost looks at the next five path slabs and takes the first with room for another (at most 2
+share a slab), jumps a slab or two higher when they are full, sometimes skips one anyway, and lands on the free spot
+farthest from the ghosts already there. A ghost with the tide at its heels ignores the crowd. Over simulated runs a
+third ghost shares a slab in about 4 to 17% of the steps (`GhostBunchingTest`). Extra slabs are not used: some crumble. Its death lasts 900 ms, then it is removed. The score is height only.
 
 A faded echo of Moth, derived from the idle sprite, never a threat. Grayscale idle sprite at 20%,
 12% within 24 dp of Moth, no outline, no collision, drawn behind Moth and platforms. At most 6 on
@@ -171,6 +179,24 @@ Every effect has a reduced-motion version.
 Global rules: no flash faster than 3 per second; screen shake always under 4 dp and removed by
 reduced motion; haptics and sound have their own toggles and are never the only cue.
 
+In code (`fx/Motion.kt`, `fx/HapticPatterns.kt`, `ui/Haptics.kt`): every timing above is a plain function of time and has a
+JVM test. Where the code differs from the table:
+
+- Death: Moth sinks 14 dp over 300 to 700 ms (the table says 6 dp), because the tide has already risen 40 dp in front of
+  it. The dead Moth is drawn before the tide, so the tide covers the lower part. The result appears at 700 ms and the
+  summary is drawn over the play screen, which keeps the frozen shaft and the dark overlay (700 to 1100 ms) under it.
+  `SinkingMineViewModel.deathMillis` runs to 1400 ms (200 ms with reduced motion) for the summary's own timings.
+- Reduced motion: the setting is the `reducedMotion` argument of `PlayScreen`. It turns off the shake, the death flash,
+  zoom, tilt and sink, the flip spin and squash, the wall-jump squash and the 1.1x and 1.08x pulses; the dash trail
+  becomes one 2 dp cyan streak (120 ms), the wall-jump spark a static amber chevron (100 ms), the ghost death a 200 ms
+  fade, the death a 200 ms fade to the summary, the new run a 150 ms fade-in. The surge jump is the rules' own and stays,
+  drawn in a straight line, and the chevrons stay at full strength for 400 ms.
+- New run: Moth drops in from 64 dp above over 240 ms with the spring and lands with a small squash. The spawn swirl
+  is gone. The first run uses the same drop.
+- Haptics: dash 20 ms, wall jump 10 ms, flip 15 + 40 + 15 ms, surge warning 30 ms pulses (every 500 ms, every 250 ms in
+  the last 500 ms), surge 40 ms, death 80 ms, retry 10 ms, dash or flip charge ready 8 ms. Jump, landing, ghost loss and
+  the heartbeat have none. The `hapticsEnabled` argument of `PlayScreen` turns them all off.
+
 ## Screens
 
 - Menu: logo, Play, Daily shaft (seed, time until reset), best height, Settings, How to play.
@@ -196,24 +222,24 @@ pass (piece B); work that still needs doing is named in the row.
 | Flip: 3 charges, HUD pips | Done: 3 charges, +1 per 100 m, free return, 0.67 s lockout; three diamond pips in the HUD | done |
 | Dash READY pill in the HUD, 1.2 s cooldown | Done: pill with icon, refilling bar and READY or seconds left | done |
 | Hazard gauge on the left edge | Done: safe, near, danger markers that differ in size and shape, coral rail and "!" in danger. The bottom red glow is removed | done |
-| Hazard warning and surge | Done: dashed amber line pulsing at 1 Hz (solid at 2 Hz in the last 0.5 s), solid top line, gauge marker 1.3x with "!", chevrons during the jump and 0.4 s after. The shake and the ease-out-back jump are piece C | partly missing |
+| Hazard warning and surge | Done: dashed amber line pulsing at 1 Hz (solid at 2 Hz in the last 0.5 s), solid top line, gauge marker 1.3x with "!", chevrons during the jump and 0.4 s after, the drawn edge on ease-out-back, a 3 dp shake for 200 ms | done |
 | Plain walls and GRIP walls | Done: grip spans are the notched amber tile, plain spans grayscale at 0.75 without notches, amber lines at span ends | done |
 | HUD counters: height, ghosts, time | Height and ghosts chips as in frame 01. The time chip from the component sheet is not in the HUD frame and is not drawn | done |
-| Flip transition: violet tint, edge bars, arrow, camera shift, violet undersides | Tint, edge bars, arrow, violet undersides with dimmed top lips are done. The camera shift was tried and left out (see Gravity flip). Timings are piece C | partly missing |
-| Motion haptics: dash click, wall-jump tick, death long buzz | Dash click and fall, wall-jump click, death double thud. The new events (ghost lost, flip regained, dash ready, warning, surge) have no haptic | tuning |
-| Dash trail: 3 copies | 6 copies | tuning |
-| Screen shake under 4 dp | Up to 20 world units, about 10 dp | over the design limit |
+| Flip transition: violet tint, edge bars, arrow, camera shift, violet undersides | Tint, edge bars, arrow, violet undersides with dimmed top lips are done, on the 260 ms timing, with Moth squashing to 0.9 and mirroring in 120 ms on the spring curve. The camera shift was tried and left out (see Gravity flip) | partly missing |
+| Motion haptics: dash click, wall-jump tick, death long buzz | Done: the lengths of the table (see Motion and feedback). Jump, landing and heartbeat haptics are removed | done |
+| Dash trail: 3 copies | Done: 3 copies at 0.5, 0.3 and 0.15, 14 dp apart, fading over 180 ms | done |
+| Screen shake under 4 dp | Done: only the surge shakes, 3 dp for 200 ms; landing, dash, flip and death no longer shake | done |
 | Run summary cause line | The rules record whether Moth died beside a grip span and its number (`deathBesideGrip`, `deathGripOrdinal`). The text is still the generic line | rules done, text missing |
 | Stick 24 dp dead zone, 56 dp radius | Done | done |
 | Dash flick at least 600 dp/s | Done: speed from the pointer path, 16 dp minimum travel | done |
 | Flip button 520 dp from the top | Done: 64 dp, centre at 65% of the screen height, 14 dp from the right edge, with buttons-win touch priority | done |
 | Pause 56 dp | Done: 56 dp, fires on release inside its area, 8 dp dead margin | done |
-| Flip haptic: double tick | Spin effect | tuning |
+| Flip haptic: double tick | Done: 15 ms, 40 ms gap, 15 ms | done |
 | Fonts JetBrains Mono and Nunito | Done on the play screen. The menu, summary and pause screens still use the system fonts | partly missing |
 | Violet #B58CFF, coral #FF4D6D | Done in `MinePalette`. The menu and summary screens still use their own literals | partly missing |
 | Menu: Daily shaft, Settings, How to play | Play and Picker only | missing |
 | Onboarding, 4 steps and hints | The "MOVE" and "JUMP / DASH" hints show for the first 3 runs. The 4-step onboarding is still missing | partly missing |
 | Settings screen | None, so no way to turn off haptics | missing |
-| Reduced motion and colorblind modes | None | missing |
+| Reduced motion and colorblind modes | The play screen takes `reducedMotion` and applies it to what piece C built (see Motion and feedback). No setting turns it on yet, and the colorblind palette is not wired | partly missing |
 | Sound | None | missing |
-| Game over: ghosts outlasted, taps ignored until Retry | Shows "Ghosts outlasted" and flips; no tap lock checked. The old death pop and fall are removed; the death sequence is still to rebuild | partly missing |
+| Game over: ghosts outlasted, taps ignored until Retry | The death sequence is rebuilt on the play screen (flash, freeze, tip and sink, HUD fade, hand-off at 700 ms, input locked, Retry ignored until the hand-off). The summary's count-up, row slide and best chip are still the old screen's | partly missing |

@@ -9,6 +9,7 @@ import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
 import pe.net.libre.minigames.sinkingmine.fx.FlipArrow
+import pe.net.libre.minigames.sinkingmine.fx.SurgeMotion
 import pe.net.libre.minigames.sinkingmine.logic.HazardState
 import pe.net.libre.minigames.sinkingmine.logic.Phase
 import pe.net.libre.minigames.sinkingmine.logic.Platform
@@ -43,12 +44,16 @@ internal fun DrawScope.drawSurgeWarning(v: View, style: MineStyle, surface: Floa
     drawRect(color, Offset(left, topY - 1.5f * v.dp), Size(right - left, 3f * v.dp))
 }
 
-/** Pale triangles along the tide's edge while it jumps, and for the first 0.4 s after. */
+/**
+ * Pale triangles along the tide's edge while it jumps, and for the first 0.4 s after. With reduced motion they
+ * stay at full strength until 400 ms from the start of the jump.
+ */
 internal fun DrawScope.drawSurgeChevrons(v: View, style: MineStyle, surface: Float) {
     val w = v.world
+    val burstSeconds = w.surgeBurstProgress * SURGE_BURST_SECONDS
     val alpha = when (w.surgeStage) {
-        SurgeStage.JUMP -> 1f
-        SurgeStage.BURST -> (1f - w.surgeBurstProgress / CHEVRON_AFTER).coerceIn(0f, 1f)
+        SurgeStage.JUMP -> SurgeMotion.chevrons(true, 0f, v.fx.reducedMotion)
+        SurgeStage.BURST -> SurgeMotion.chevrons(false, burstSeconds, v.fx.reducedMotion)
         else -> 0f
     }
     if (alpha <= 0f) return
@@ -180,7 +185,7 @@ private const val WARN_TOP_HEIGHT = 28f
 private const val DASH_ON = 8f
 private const val DASH_OFF = 6f
 private const val PULSE_FLOOR = 0.45f
-private const val CHEVRON_AFTER = 0.4f
+private const val SURGE_BURST_SECONDS = SinkingMineWorld.SURGE_BURST_STEPS / 60f
 private const val CHEVRON_GAP = 72f
 private const val CHEVRON_WIDTH = 18f
 private const val CHEVRON_HEIGHT = 12f

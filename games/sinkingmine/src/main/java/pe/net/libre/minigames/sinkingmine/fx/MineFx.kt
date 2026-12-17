@@ -8,15 +8,31 @@ import pe.net.libre.minigames.sinkingmine.logic.SinkingMineWorld.Companion.DT
 import pe.net.libre.minigames.sinkingmine.logic.SinkingMineWorld.Companion.MAX_RUN
 import kotlin.math.PI
 import kotlin.math.abs
-import kotlin.math.min
 import kotlin.math.sin
 
 /**
- * Animation state that sits on top of the rules: squash and stretch, lean, run bob, the flip spin,
- * dash afterimages, screen shake, flashes and the death timer. It reads the world and its events,
- * and the world never reads it back. Advance it once per simulation step.
+ * Animation state that sits on top of the rules: squash and stretch, lean, run bob, the flip motion,
+ * the dash trail, the wall-jump spark, the surge shake and the death timer. Timings come from
+ * `Motion.kt`. It reads the world and its events, and the world never reads it back. Advance it
+ * once per simulation step.
  */
 class MineFx {
+    /** Set from the setting. Takes the shake, flash, zoom, flip spin and squash out, and shortens the rest. */
+    var reducedMotion = false
+        set(value) {
+            field = value
+            death = DeathTimeline(value)
+            runStart = RunStart(value)
+        }
+
+    /** The death-to-summary timings for the current setting. */
+    var death = DeathTimeline(false)
+        private set
+
+    /** The drop-in of a new run for the current setting. */
+    var runStart = RunStart(false)
+        private set
+
     /** Steps since this run's effects began. Drives idle motion and shake. */
     var t = 0L
         private set
@@ -41,9 +57,31 @@ class MineFx {
     var running = false
         private set
 
-    /** 1 just after a flip, down to 0 when the spin ends. */
-    var flip = 0f
-        private set
+    /** Steps since the last flip, or -1 when none is playing. */
+    private var flipAge = -1
+
+    /** Milliseconds into the flip motion, or a negative number when none is playing. */
+    val flipMs: Float get() = if (flipAge < 0) -1f else flipAge * STEP_MS
+
+    /** Vertical scale of Moth during a flip: mirrored, then unfolding with the spring. 1 when not flipping. */
+    val flipMirror: Float
+        get() {
+            val y = if (flipAge < 0) 1f else FlipMotion.mirror(flipMs)
+            // Never exactly 0, which would collapse the drawing.
+            return if (abs(y) < MIN_MIRROR) (if (y < 0f) -MIN_MIRROR else MIN_MIRROR) else y
+        }
+
+    /** 0 to 1 to 0 across the first 120 ms of a flip, for the sideways lean. */
+    val flipLean: Float get() = if (flipAge < 0) 0f else FlipMotion.lean(flipMs)
+
+    /** Steps left of the 0.9x squash of a wall jump. */
+    private var wallPunch = 0
+
+    private val punch: Float
+        get() {
+            val wall = if (wallPunch > 0) FlipMotion.SQUASH else 1f
+            return wall * (if (flipAge < 0) 1f else FlipMotion.squash(flipMs))
+        }
 
     /** The slab last landed on and how far it is pushed down, in world units. */
     var dipPlatform: Platform? = null
@@ -52,58 +90,64 @@ class MineFx {
         private set
     private var dipVel = 0f
 
-    private var trauma = 0f
+    /** Steps since the last surge began, or -1. The shake of a surge is the only one. */
+    private var shakeAge = -1
 
-    /** 0 to 1. The renderer fills the screen with [flashKind]'s color at this strength. */
-    var flash = 0f
-        private set
-    var flashKind = FlashKind.DEATH
-        private set
+    val dashTrail = DashTrail()
+    val wallSpark = WallSpark()
 
-    val trail = Array(TRAIL) { TrailPoint() }
-    private var trailHead = 0
-
-    // Where Moth died, in world units. A later pass rebuilds the death sequence on top of these.
+    // Where Moth died, in world units, and how long ago.
     var dying = false
         private set
     var deathX = 0f
         private set
     var deathY = 0f
         private set
-    var deathSpin = 0f
-        private set
     private var deathSteps = 0
 
-    val deathDone: Boolean get() = dying && deathSteps >= DEATH_STEPS
+    /** Milliseconds since the tide touched Moth. */
+    val deathMs: Float get() = deathSteps * STEP_MS
 
-    val scaleX: Float get() = 1f - (stretch + breath) * WIDE_PER_TALL
-    val scaleY: Float get() = 1f + stretch + breath
+    val deathDone: Boolean get() = dying && deathMs >= death.totalMs
+
+    /** The coral flash at the moment of death, as the share of the screen's color. 0 most of the time. */
+    val flash: Float get() = if (dying) death.flash(deathMs) else 0f
+
+    /** 1 at death, 0 after 300 ms: the burst of shards around Moth. */
+    val burst: Float
+        get() = if (dying && !reducedMotion) 1f - (deathMs / DeathTimeline.FREEZE_MS).coerceIn(0f, 1f) else 0f
+
+    val scaleX: Float get() = (1f - (stretch + breath) * WIDE_PER_TALL) * punch
+    val scaleY: Float get() = (1f + stretch + breath) * punch
 
     private var breath = 0f
 
     fun onEvent(e: MineEvent, world: SinkingMineWorld) {
         when (e.kind) {
             EventKind.JUMP -> kick(JUMP_STRETCH)
-            EventKind.WALL_JUMP -> kick(JUMP_STRETCH * 0.8f)
+            EventKind.WALL_JUMP -> wallJump(e, world)
             EventKind.LAND -> land(e)
             EventKind.DASH -> {
                 kick(DASH_SQUASH)
-                shake(0.12f)
+                dashTrail.begin(world.x)
             }
-            EventKind.FLIP -> {
-                flip = 1f
-                kick(JUMP_STRETCH * 0.6f)
-                shake(0.15f)
-            }
+            EventKind.FLIP -> if (!reducedMotion) flipAge = 0
+            EventKind.SURGE -> if (!reducedMotion) shakeAge = 0
             EventKind.DEATH -> die(world)
-            // Later pieces give these motion. The rules and the HUD already read them.
+            // The rules and the HUD read these; they have no motion on Moth.
             EventKind.GHOST_LOST,
             EventKind.FLIP_REGAINED,
             EventKind.DASH_READY,
             EventKind.SURGE_WARNING,
-            EventKind.SURGE,
             -> Unit
         }
+    }
+
+    /** Four amber lines (or the reduced chevron) at the wall, and a 60 ms squash to 0.9x. */
+    private fun wallJump(e: MineEvent, world: SinkingMineWorld) {
+        val side = -world.facing
+        wallSpark.fire(world.x + side * SinkingMineWorld.HALF_WIDTH, e.y, side)
+        if (!reducedMotion) wallPunch = WALL_PUNCH_STEPS
     }
 
     private fun land(e: MineEvent) {
@@ -112,28 +156,23 @@ class MineFx {
         dipPlatform = e.platform
         dip = DIP_MAX * (0.3f + 0.7f * hard)
         dipVel = 0f
-        if (hard > 0.6f) shake(0.25f * hard)
     }
 
     private fun die(world: SinkingMineWorld) {
         dying = true
         deathX = world.x
         deathY = world.centerY
-        deathSpin = 0f
         deathSteps = 0
-        trail.forEach { it.age = TRAIL }
-        shake(0.9f)
-        flashKind = FlashKind.DEATH
-        flash = 1f
+        shakeAge = -1
+        flipAge = -1
+        wallPunch = 0
+        dashTrail.reset()
+        wallSpark.reset()
     }
 
     private fun kick(amount: Float) {
         stretch = amount
         stretchVel = 0f
-    }
-
-    private fun shake(amount: Float) {
-        trauma = min(1f, trauma + amount)
     }
 
     /** Advance one step while the rules are frozen (hitstop). The shake keeps going. */
@@ -144,24 +183,19 @@ class MineFx {
     fun step(world: SinkingMineWorld) {
         t++
         spring()
-        trauma = (trauma - TRAUMA_DECAY).coerceAtLeast(0f)
-        flash = (flash - FLASH_DECAY).coerceAtLeast(0f)
-        if (flip > 0f) flip = (flip - 1f / FLIP_STEPS).coerceAtLeast(0f)
-        trail.forEach { it.age++ }
+        if (shakeAge >= 0 && ++shakeAge >= Shake.STEPS) shakeAge = -1
+        if (flipAge >= 0 && ++flipAge * STEP_MS >= FlipMotion.TOTAL_MS) flipAge = -1
+        if (wallPunch > 0) wallPunch--
+        wallSpark.step(reducedMotion)
         if (dying) {
             deathSteps++
             return
         }
         pose(world)
-        if (world.dashLeft > 0) {
-            val p = trail[trailHead]
-            p.x = world.x
-            p.y = world.centerY
-            p.facing = world.facing
-            p.gravity = world.gravity
-            p.age = 0
-            trailHead = (trailHead + 1) % TRAIL
-        }
+        // The run's first moments: Moth lands from its drop-in with a small squash.
+        if (t == runStart.dropSteps.toLong() && runStart.dropSteps > 0) kick(-LAND_SQUASH_MIN)
+        dashTrail.track(world.x, world.centerY, world.facing, world.gravity)
+        dashTrail.step(world.dashLeft)
     }
 
     private fun spring() {
@@ -195,15 +229,20 @@ class MineFx {
         tilt += (target * w.gravity - tilt) * TILT_EASE
     }
 
-    /** Camera offset in world units for this step. */
-    fun shakeX(): Float = shakeAmp() * (sin(t * 2.13f) * 0.6f + sin(t * 3.71f + 1.1f) * 0.4f)
-    fun shakeY(): Float = shakeAmp() * (sin(t * 2.77f + 0.4f) * 0.6f + sin(t * 4.33f + 2.3f) * 0.4f)
-    private fun shakeAmp() = trauma * trauma * SHAKE_MAX
+    /** Camera offset in world units for this step: the surge shake, 3 dp at most. */
+    fun shakeX(): Float = if (shakeAge < 0) 0f else Shake.xDp(shakeAge * STEP_MS) * UNITS_PER_DP
+    fun shakeY(): Float = if (shakeAge < 0) 0f else Shake.yDp(shakeAge * STEP_MS) * UNITS_PER_DP
+
+    /** Milliseconds since the run began, for the drop-in. */
+    val runMs: Float get() = t * STEP_MS
 
     companion object {
-        const val TRAIL = 6
-        const val DEATH_STEPS = 72
-        const val FLIP_STEPS = 12
+        /** Steps in the flip motion: 260 ms. */
+        const val FLIP_STEPS = 16
+
+        /** The wall-jump squash: 60 ms. */
+        const val WALL_PUNCH_STEPS = 4
+        private const val MIN_MIRROR = 0.05f
 
         private const val WIDE_PER_TALL = 0.6f
         private const val SPRING_K = 520f
@@ -229,20 +268,5 @@ class MineFx {
         private const val AIR_LEAN = 9f
         private const val TILT_EASE = 0.25f
 
-        private const val SHAKE_MAX = 20f
-        private const val TRAUMA_DECAY = 0.03f
-        private const val FLASH_DECAY = 0.05f
     }
 }
-
-class TrailPoint {
-    var x = 0f
-    var y = 0f
-    var facing = 1
-    var gravity = 1
-
-    /** Steps since recorded. At [MineFx.TRAIL] or more the point isn't drawn. */
-    var age = MineFx.TRAIL
-}
-
-enum class FlashKind { DEATH }

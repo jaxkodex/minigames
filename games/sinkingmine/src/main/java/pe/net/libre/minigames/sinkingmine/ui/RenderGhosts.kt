@@ -74,6 +74,15 @@ private fun DrawScope.drawDyingGhost(
     shown: Float,
 ) {
     val p = g.dyingProgress
+    if (v.fx.reducedMotion) {
+        // No sink, flatten or drips: the coral echo just fades out over 200 ms.
+        val fade = 1f - (p * GHOST_DEATH_MS / GHOST_FADE_REDUCED_MS).coerceIn(0f, 1f)
+        scale(mirror, 1f, pivot = feet) {
+            val alpha = GHOST_DYING_ALPHA * fade * shown
+            drawSprite(sprite, feet.x - h / 2f, centre - h / 2f, h, h, alpha, style.dyingGhost)
+        }
+        return
+    }
     val sink = (p / SINK_PHASE).coerceIn(0f, 1f)
     val dissolve = ((p - SINK_PHASE) / (1f - SINK_PHASE)).coerceIn(0f, 1f)
     val alpha = (GHOST_DYING_ALPHA + (GHOST_DYING_END_ALPHA - GHOST_DYING_ALPHA) * dissolve) * shown
@@ -109,6 +118,8 @@ private const val GHOST_DYING_ALPHA = 0.5f
 private const val GHOST_DYING_END_ALPHA = 0.08f
 
 /** The sink lasts 400 ms of the 900 ms death. */
+private const val GHOST_DEATH_MS = 900f
+private const val GHOST_FADE_REDUCED_MS = 200f
 private const val SINK_PHASE = 400f / 900f
 private const val GHOST_SINK = 24f
 private const val GHOST_FLAT = 0.7f

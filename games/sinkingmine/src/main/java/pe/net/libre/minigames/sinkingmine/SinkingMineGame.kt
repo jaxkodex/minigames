@@ -1,6 +1,7 @@
 package pe.net.libre.minigames.sinkingmine
 
 import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.layout.Box
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.lifecycle.viewmodel.compose.viewModel
@@ -32,18 +33,16 @@ object SinkingMineGame : MiniGame {
         val leave = { vm.newGame(autoStart = false); host.exit() }
 
         val result = vm.result
-        when {
-            result != null -> {
-                BackHandler(onBack = leave)
-                GameOverScreen(result = result, onPlayAgain = vm::newGame, onQuit = leave)
-            }
-            !vm.started -> {
-                BackHandler(onBack = leave)
-                StartScreen(best = vm.best, onPlay = vm::start, onQuit = leave)
-            }
-            else -> {
-                BackHandler(onBack = { if (vm.paused) vm.resume() else vm.pause() })
+        if (!vm.started) {
+            BackHandler(onBack = leave)
+            StartScreen(best = vm.best, onPlay = vm::start, onQuit = leave)
+        } else {
+            BackHandler(onBack = { if (result != null) leave() else if (vm.paused) vm.resume() else vm.pause() })
+            // One play screen from the first step to the summary, so it keeps drawing the frozen shaft and the
+            // dark overlay under the summary while the death sequence finishes.
+            Box {
                 PlayScreen(vm = vm, onQuit = leave)
+                if (result != null) GameOverScreen(result = result, onPlayAgain = vm::retry, onQuit = leave)
             }
         }
     }

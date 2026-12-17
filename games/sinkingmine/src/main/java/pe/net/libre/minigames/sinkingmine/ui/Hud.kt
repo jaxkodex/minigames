@@ -2,7 +2,9 @@ package pe.net.libre.minigames.sinkingmine.ui
 
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.AnimationVector1D
+import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -24,6 +26,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
@@ -66,14 +69,14 @@ internal val PauseSize = 56.dp
 
 /** Height, ghosts left, then the dash pill and flip pips. Pause and the gauge are placed by the screen. */
 @Composable
-internal fun HudRows(hud: Hud, s: Sprites, modifier: Modifier = Modifier) {
+internal fun HudRows(hud: Hud, s: Sprites, modifier: Modifier = Modifier, reducedMotion: Boolean = false) {
     Column(modifier.fillMaxWidth().padding(start = HudSide, top = HudTop)) {
         Row(horizontalArrangement = Arrangement.spacedBy(18.dp)) {
             HeightChip(s, hud.meters)
             GhostsChip(s, hud.ghostsLeft)
         }
         Row(Modifier.padding(top = 10.dp, start = 2.dp), horizontalArrangement = Arrangement.spacedBy(11.dp)) {
-            DashPill(s, hud.dashReady, hud.dashCooldown)
+            DashPill(s, hud.dashReady, hud.dashCooldown, reducedMotion)
             FlipPips(hud.flipCharges)
         }
     }
@@ -123,11 +126,19 @@ private fun GhostsChip(s: Sprites, left: Int) {
 
 /** The dash cooldown: an icon, a bar that refills, and READY or the seconds left. */
 @Composable
-private fun DashPill(s: Sprites, ready: Boolean, cooldown: Float) {
+private fun DashPill(s: Sprites, ready: Boolean, cooldown: Float, reducedMotion: Boolean) {
     val p = LocalMinePalette.current
     val shape = RoundedCornerShape(14.dp)
+    // The pill pulses once, 1.1x for 200 ms, when the dash comes back. With reduced motion the bar just fills.
+    val pulse = remember { Animatable(1f) }
+    var wasReady by remember { mutableStateOf(ready) }
+    LaunchedEffect(ready) {
+        if (ready && !wasReady && !reducedMotion) pulse.pulse(READY_PEAK, READY_PULSE_MS)
+        wasReady = ready
+    }
     Row(
         Modifier
+            .graphicsLayer { scaleX = pulse.value; scaleY = pulse.value }
             .height(28.dp)
             .background(p.world.copy(alpha = CHIP_ALPHA), shape)
             .border(1.dp, p.chipBorder, shape)
@@ -198,6 +209,12 @@ private fun FlipPips(charges: Int) {
             }
         }
     }
+}
+
+/** Swells to [peak] and eases back over [millis] in all: half up, half down. */
+internal suspend fun Animatable<Float, AnimationVector1D>.pulse(peak: Float, millis: Int) {
+    animateTo(peak, tween(millis * UP_SHARE / 100, easing = FastOutSlowInEasing))
+    animateTo(1f, tween(millis - millis * UP_SHARE / 100, easing = FastOutSlowInEasing))
 }
 
 /** Swells and springs back each time [key] changes, except on first show. */
@@ -301,11 +318,28 @@ internal fun flipLook(hud: Hud, pressed: Boolean): FlipLook = when {
  * with no charges left it is a dotted ring with a slash. Fires on touch-down.
  */
 @Composable
-internal fun FlipButton(icon: ImageBitmap, hud: Hud, onPress: () -> Unit, modifier: Modifier = Modifier) {
+internal fun FlipButton(
+    icon: ImageBitmap,
+    hud: Hud,
+    onPress: () -> Unit,
+    modifier: Modifier = Modifier,
+    reducedMotion: Boolean = false,
+) {
     val p = LocalMinePalette.current
     val press by rememberUpdatedState(onPress)
     var pressed by remember { mutableStateOf(false) }
     val look = flipLook(hud, pressed)
+    // A tap pulses the button 1.08x. A charge coming back, or the lockout ending, pulses the ring 1.1x for 200 ms.
+    val scale = remember { Animatable(1f) }
+    LaunchedEffect(pressed) { if (pressed && !reducedMotion) scale.pulse(TAP_PEAK, TAP_PULSE_MS) }
+    var charges by remember { mutableIntStateOf(hud.flipCharges) }
+    var could by remember { mutableStateOf(hud.canFlip) }
+    LaunchedEffect(hud.flipCharges, hud.canFlip) {
+        val back = hud.flipCharges > charges || (hud.canFlip && !could)
+        charges = hud.flipCharges
+        could = hud.canFlip
+        if (back && !reducedMotion) scale.pulse(READY_PEAK, READY_PULSE_MS)
+    }
     val label = if (look == FlipLook.COOLDOWN) "Flip gravity, recharging" else "Flip gravity"
     Box(
         modifier
@@ -321,7 +355,9 @@ internal fun FlipButton(icon: ImageBitmap, hud: Hud, onPress: () -> Unit, modifi
             ),
         contentAlignment = Alignment.Center,
     ) {
-        Canvas(Modifier.size(FlipSize)) { drawFlipButton(p, look, hud.flipLockout, icon) }
+        Canvas(Modifier.size(FlipSize).graphicsLayer { scaleX = scale.value; scaleY = scale.value }) {
+            drawFlipButton(p, look, hud.flipLockout, icon)
+        }
         if (look == FlipLook.COOLDOWN) {
             Text(
                 secondsLabel(hud.flipLockout * FLIP_SECONDS),
@@ -357,6 +393,12 @@ private fun DrawScope.drawFlipButton(p: MinePalette, look: FlipLook, lockout: Fl
             )
             val dash = PathEffect.dashPathEffect(floatArrayOf(5.dp.toPx(), 4.dp.toPx()))
             drawCircle(p.textDisabled, r, style = Stroke(ring, pathEffect = dash))
+            // The ring fills clockwise from 12 o'clock as the lockout runs out.
+            drawArc(
+                p.cyan, startAngle = -90f, sweepAngle = 360f * (1f - lockout), useCenter = false,
+                topLeft = Offset(ring / 2f, ring / 2f), size = Size(size.width - ring, size.height - ring),
+                style = Stroke(ring),
+            )
             drawSprite(icon, iconAt.x, iconAt.y - 6.dp.toPx(), iconSize, iconSize, 0.55f, tint(p.textDisabled))
         }
         FlipLook.DISABLED -> {
@@ -372,6 +414,13 @@ private fun DrawScope.drawFlipButton(p: MinePalette, look: FlipLook, lockout: Fl
 }
 
 private const val CHIP_ALPHA = 0.82f
+private const val TAP_PEAK = 1.08f
+private const val TAP_PULSE_MS = 260
+private const val READY_PEAK = 1.1f
+private const val READY_PULSE_MS = 200
+
+/** The share of a pulse spent growing, in percent. */
+private const val UP_SHARE = 40
 private const val EPSILON = 0.001f
 private const val DASH_SECONDS = SinkingMineWorld.DASH_COOLDOWN * SinkingMineWorld.DT
 private const val FLIP_SECONDS = SinkingMineWorld.FLIP_COOLDOWN * SinkingMineWorld.DT

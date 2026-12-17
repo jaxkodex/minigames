@@ -160,23 +160,85 @@ class GhostPack(seed: Long, floor: Platform, private val count: Int = GHOST_COUN
             return
         }
         val lead = g.leadStart * (1f - steps / g.resignStep.toFloat())
-        if (g.y - tideY < lead) nextSlab(slab, platforms)?.let { takeOff(g, slab, it, tideY) }
+        if (g.y - tideY < lead) leave(g, slab, platforms, tideY)
     }
 
-    /** The lowest path slab above [from]. */
-    private fun nextSlab(from: Platform, platforms: List<Platform>): Platform? {
-        var best: Platform? = null
-        for (p in platforms) {
-            if (!p.onPath || !p.solid || p.y <= from.y + 1f) continue
-            if (best == null || p.y < best.y) best = p
+    private fun leave(g: Ghost, from: Platform, platforms: List<Platform>, tideY: Float) {
+        val relaxed = ((g.y - tideY) / PANIC_GAP).coerceIn(0f, 1f)
+        pickSlab(g, from, platforms, relaxed)?.let { takeOff(g, from, it, tideY) }
+    }
+
+    /**
+     * The path slab [g] leaps to. That is the next one up, unless more than [MAX_ON_SLAB] ghosts would
+     * then share it: it goes one or two slabs higher instead, which is always safe because it only
+     * leaves the ghost further above the tide. Now and then a ghost skips a slab for no reason at all.
+     * A ghost with the tide at its heels takes the next slab whatever the crowd.
+     */
+    private fun pickSlab(g: Ghost, from: Platform, platforms: List<Platform>, relaxed: Float): Platform? {
+        val ahead = nextSlabs(from, platforms)
+        val canSkip = relaxed >= SKIP_RELAXED && ahead.size > 1
+        return when {
+            ahead.isEmpty() -> null
+            canSkip && random.nextFloat() < SKIP_CHANCE * g.restless -> crowdFree(g, ahead, 1)
+            relaxed < HURRIED || claims(g, ahead[0]) < MAX_ON_SLAB -> ahead[0]
+            else -> crowdFree(g, ahead, 0)
+        }
+    }
+
+    /** The first of [ahead] from index [start] with room for another ghost, else the emptiest of them. */
+    private fun crowdFree(g: Ghost, ahead: List<Platform>, start: Int): Platform {
+        var best = ahead[start]
+        var fewest = claims(g, best)
+        for (i in start until ahead.size) {
+            val n = claims(g, ahead[i])
+            if (n < MAX_ON_SLAB) return ahead[i]
+            if (n < fewest) {
+                best = ahead[i]
+                fewest = n
+            }
         }
         return best
     }
 
+    /** Other live ghosts standing on [slab] or leaping to it. */
+    private fun claims(self: Ghost, slab: Platform): Int {
+        var n = 0
+        for (o in ghosts) {
+            if (o === self || !o.alive) continue
+            if ((if (o.state == GhostState.HOPPING) o.target else o.slab) === slab) n++
+        }
+        return n
+    }
+
+    /** Where on [slab] [g] lands, as a share of its width: the free spot farthest from the other ghosts there. */
+    private fun landingFrac(g: Ghost, slab: Platform): Float {
+        val others = ghosts.filter { o ->
+            o !== g && o.alive && (if (o.state == GhostState.HOPPING) o.target else o.slab) === slab
+        }.map { if (it.state == GhostState.HOPPING) it.targetFrac else it.frac }
+        var best = 0f
+        var bestGap = -1f
+        // Candidates start at a different spot for each ghost, so two that choose at once still differ.
+        val offset = (g.id * GOLDEN) % 1f
+        for (i in 0 until LANDING_SPOTS) {
+            val t = ((i + offset + random.nextFloat() * 0.3f) / LANDING_SPOTS).coerceIn(0f, 1f)
+            val frac = HOP_FRAC_MIN + t * (HOP_FRAC_MAX - HOP_FRAC_MIN)
+            val gap = others.minOfOrNull { abs(it - frac) } ?: 1f
+            if (gap > bestGap) {
+                best = frac
+                bestGap = gap
+            }
+        }
+        return best
+    }
+
+    /** The next [LOOK_AHEAD] path slabs above [from], lowest first. */
+    private fun nextSlabs(from: Platform, platforms: List<Platform>): List<Platform> =
+        platforms.filter { it.onPath && it.solid && it.y > from.y + 1f }.sortedBy { it.y }.take(LOOK_AHEAD)
+
     private fun takeOff(g: Ghost, from: Platform, to: Platform, tideY: Float) {
         g.state = GhostState.HOPPING
         g.target = to
-        g.targetFrac = HOP_FRAC_MIN + random.nextFloat() * (HOP_FRAC_MAX - HOP_FRAC_MIN)
+        g.targetFrac = landingFrac(g, to)
         g.launchX = g.x
         g.launchY = g.y
         g.hopStep = 0
@@ -184,9 +246,10 @@ class GhostPack(seed: Long, floor: Platform, private val count: Int = GHOST_COUN
         // A ghost with the tide at its heels leaps fast, so even a hard-driven tide doesn't catch it early.
         val hurry = ((g.y - tideY) / PANIC_GAP).coerceIn(0f, 1f)
         val base = HOP_STEPS_FAST + (HOP_STEPS_SLOW - HOP_STEPS_FAST) * hurry
-        g.hopSteps = (base + abs(across) / HOP_STEPS_PER_UNIT).toInt()
+        val rise = to.y - from.y
+        g.hopSteps = (base + abs(across) / HOP_STEPS_PER_UNIT + maxOf(0f, rise - TALL_HOP) / TALL_HOP_STEP).toInt()
         // The arc clears the slab it lands on, so the ghost drops onto it from above.
-        g.peak = maxOf(HOP_PEAK_MIN, (to.y - from.y) * 0.5f + HOP_CLEARANCE)
+        g.peak = maxOf(HOP_PEAK_MIN, rise * 0.5f + HOP_CLEARANCE)
         if (across != 0f) g.facing = if (across < 0f) -1 else 1
     }
 
@@ -223,8 +286,8 @@ class GhostPack(seed: Long, floor: Platform, private val count: Int = GHOST_COUN
         const val RESIGN_FIRST = 20f
         const val RESIGN_LAST = 250f
 
-        const val LEAD_MIN = 700f
-        const val LEAD_MAX = 1500f
+        const val LEAD_MIN = 350f
+        const val LEAD_MAX = 2100f
 
         /** Seconds between ghosts leaving the floor, and the extra random wait. */
         const val START_SPACING = 0.28f
@@ -245,6 +308,25 @@ class GhostPack(seed: Long, floor: Platform, private val count: Int = GHOST_COUN
         const val HOP_CLEARANCE = 50f
         const val HOP_FRAC_MIN = 0.2f
         const val HOP_FRAC_MAX = 0.8f
+
+        /** Most ghosts that share a slab when another is free. */
+        const val MAX_ON_SLAB = 2
+
+        /** Slabs above its own that a ghost considers, and the chance (times its restlessness) that it skips one. */
+        const val LOOK_AHEAD = 5
+        const val SKIP_CHANCE = 0.3f
+
+        /** Below this share of [PANIC_GAP] to the tide a ghost no longer avoids a crowded slab. */
+        const val HURRIED = 0.15f
+
+        /** From this share of [PANIC_GAP] up a ghost has time to skip a slab. */
+        const val SKIP_RELAXED = 0.5f
+        const val LANDING_SPOTS = 5
+        private const val GOLDEN = 0.618034f
+
+        /** A leap taller than this (about a slab and a bit) takes one more step for every [TALL_HOP_STEP] units. */
+        const val TALL_HOP = 250f
+        const val TALL_HOP_STEP = 20f
         private const val STEPS_PER_SECOND = 60f
         private const val GHOST_SEED = 0x6057L
     }

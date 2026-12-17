@@ -1,10 +1,12 @@
 package pe.net.libre.minigames.sinkingmine.fx
 
+import kotlin.math.hypot
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import pe.net.libre.minigames.sinkingmine.logic.EventKind
+import pe.net.libre.minigames.sinkingmine.logic.MineEvent
 import pe.net.libre.minigames.sinkingmine.logic.MineInput
 import pe.net.libre.minigames.sinkingmine.logic.SinkingMineWorld
 
@@ -70,43 +72,124 @@ class MineFxTest {
     }
 
     @Test
-    fun dashLeavesATrail() {
+    fun dashLeavesThreeCopiesThatFadeOutAfterwards() {
         val w = bare()
         val fx = MineFx()
         run(w, fx, 5)
         run(w, fx, 4, MineInput().apply { dash = true })
-        assertTrue(fx.trail.count { it.age < MineFx.TRAIL } >= 3)
+        assertTrue(fx.dashTrail.dashing)
+        assertEquals(0.5f, fx.dashTrail.copyOpacity(0), 0f)
+        assertEquals(0.3f, fx.dashTrail.copyOpacity(1), 0f)
+        assertEquals(0.15f, fx.dashTrail.copyOpacity(2), 0f)
         run(w, fx, 30)
-        assertTrue(fx.trail.none { it.age < MineFx.TRAIL })
+        assertFalse(fx.dashTrail.visible)
     }
 
     @Test
-    fun flipSpinsForAFewSteps() {
+    fun theFlipMotionRunsForTwoHundredSixtyMillisecondsThenStops() {
         val w = bare()
         val fx = MineFx()
         run(w, fx, 5)
         run(w, fx, 1, MineInput().apply { flip = true })
-        assertTrue(fx.flip > 0.8f)
+        assertTrue(fx.flipMs in 0f..20f)
+        assertTrue("still unfolding", fx.flipMirror < 1f)
+        assertTrue("squashed to 0.9", fx.scaleY < 0.99f)
         run(w, fx, MineFx.FLIP_STEPS)
-        assertEquals(0f, fx.flip, 0f)
+        assertEquals(-1f, fx.flipMs, 0f)
+        assertEquals(1f, fx.flipMirror, 0f)
+        assertTrue(MineFx.FLIP_STEPS * STEP_MS in 260f..275f)
     }
 
     @Test
-    fun deathTimerRunsThenFinishes() {
+    fun reducedMotionHasNoFlipSpinNoSquashNoSpark() {
+        val w = bare()
+        val fx = MineFx().also { it.reducedMotion = true }
+        run(w, fx, 5)
+        run(w, fx, 1, MineInput().apply { flip = true })
+        assertEquals(-1f, fx.flipMs, 0f)
+        assertEquals(1f, fx.flipMirror, 0f)
+    }
+
+    @Test
+    fun deathRunsTheSequenceThenFinishes() {
         val w = SinkingMineWorld(1L)
         val fx = MineFx()
         run(w, fx, 2000)
         assertTrue(fx.dying)
         assertTrue(fx.deathDone)
         assertEquals(w.centerY, fx.deathY, 0.01f)
+        assertTrue(fx.deathMs >= DeathTimeline.TOTAL_MS)
     }
 
     @Test
-    fun deathIsNotDoneRightAway() {
+    fun deathStartsWithAShortFlashAndNoShake() {
         val w = SinkingMineWorld(1L)
         val fx = MineFx()
         while (!fx.dying) run(w, fx, 1)
         assertFalse(fx.deathDone)
-        assertTrue(fx.flash > 0.9f)
+        assertEquals(DeathTimeline.FLASH_ALPHA, fx.flash, 0f)
+        assertEquals(0f, fx.shakeX(), 0f)
+        assertEquals(0f, fx.shakeY(), 0f)
+        run(w, fx, 6)
+        assertEquals("the flash lasts 80 ms", 0f, fx.flash, 0f)
+    }
+
+    @Test
+    fun onlyASurgeShakesTheScreen() {
+        val w = bare()
+        val fx = MineFx()
+        run(w, fx, 5)
+        val moves = listOf(
+            MineInput().apply { jump = true },
+            MineInput().apply { dash = true },
+            MineInput().apply { flip = true },
+        )
+        for (input in moves) {
+            run(w, fx, 1, input)
+            run(w, fx, 30)
+            assertEquals(0f, fx.shakeX(), 0f)
+            assertEquals(0f, fx.shakeY(), 0f)
+        }
+        fx.onEvent(MineEvent(EventKind.SURGE, w.x, w.lavaY), w)
+        assertTrue(fx.shakeX() != 0f || fx.shakeY() != 0f)
+        var peak = 0f
+        repeat(Shake.STEPS) {
+            peak = maxOf(peak, hypot(fx.shakeX(), fx.shakeY()) / UNITS_PER_DP)
+            fx.step(w)
+        }
+        assertTrue("shake peaked at $peak dp", peak in 1f..Shake.LIMIT_DP)
+        assertEquals(0f, fx.shakeX(), 0f)
+    }
+
+    @Test
+    fun aSurgeUnderReducedMotionDoesNotShake() {
+        val w = bare()
+        val fx = MineFx().also { it.reducedMotion = true }
+        fx.onEvent(MineEvent(EventKind.SURGE, w.x, w.lavaY), w)
+        assertEquals(0f, fx.shakeX(), 0f)
+        assertEquals(0f, fx.shakeY(), 0f)
+    }
+
+    @Test
+    fun aWallJumpBurstsFromTheWallAndSquashesFor60Ms() {
+        val w = bare()
+        val fx = MineFx()
+        run(w, fx, 5)
+        fx.onEvent(MineEvent(EventKind.WALL_JUMP, w.x, w.centerY), w)
+        assertTrue(fx.wallSpark.active)
+        assertEquals(0.9f, fx.scaleY, 0.01f)
+        repeat(MineFx.WALL_PUNCH_STEPS) { fx.step(w) }
+        assertEquals("the squash is over in 60 ms", 1f, fx.scaleY, 0.05f)
+        repeat(8) { fx.step(w) }
+        assertFalse("the burst is over in 140 ms", fx.wallSpark.active)
+    }
+
+    @Test
+    fun theRunStartsWithMothDroppingIn() {
+        val fx = MineFx()
+        assertEquals(0f, fx.runMs, 0f)
+        assertTrue(fx.runStart.dropDp(0f) > 50f)
+        assertEquals(0f, fx.runStart.dropDp(RunStart.DROP_MS), 0f)
+        assertEquals(0f, MineFx().also { it.reducedMotion = true }.runStart.dropDp(0f), 0f)
     }
 }

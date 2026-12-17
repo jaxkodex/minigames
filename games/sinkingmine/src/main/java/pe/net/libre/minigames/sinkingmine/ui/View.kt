@@ -1,6 +1,9 @@
 package pe.net.libre.minigames.sinkingmine.ui
 
 import pe.net.libre.minigames.sinkingmine.fx.MineFx
+import pe.net.libre.minigames.sinkingmine.fx.STEP_MS
+import pe.net.libre.minigames.sinkingmine.fx.SurgeMotion
+import pe.net.libre.minigames.sinkingmine.fx.UNITS_PER_DP
 import pe.net.libre.minigames.sinkingmine.logic.SinkingMineWorld
 
 /**
@@ -19,6 +22,20 @@ internal class View(
     val scale = width / SinkingMineWorld.WIDTH
     val cam = lerp(world.prevCameraY, world.cameraY, a) + fx.shakeY()
     val shakeX = fx.shakeX() * scale
+
+    /** Milliseconds since the tide touched Moth, blended with the frame. Only meaningful while dying. */
+    val deathMs = fx.deathMs + a * STEP_MS
+
+    /**
+     * How far above the rules' tide the drawn edge sits, in world units: the extra rise while the death
+     * freezes the world, or the ease-out-back of a surge jump.
+     */
+    val tideLift: Float = if (fx.dying) {
+        fx.death.tideRiseDp(deathMs) * UNITS_PER_DP
+    } else {
+        SurgeMotion.edgeOffset(world.surgeJumpProgress, eased = !fx.reducedMotion)
+    }
+
     fun sx(wx: Float) = wx * scale
     fun sy(wy: Float) = (cam + world.viewHeight - wy) * scale
 }
