@@ -6,8 +6,8 @@ import androidx.compose.ui.graphics.Color
 
 /**
  * Every color the play screen draws, from the design tokens. One object so the colorblind pass can
- * hand the screen a different set: [Colorblind] holds the design's replacements and is not wired
- * to any setting yet.
+ * hand the screen a different set: [Colorblind] holds the design's replacements, and the play screen
+ * uses it while the Colorblind setting is on.
  */
 @Immutable
 data class MinePalette(
@@ -40,6 +40,9 @@ data class MinePalette(
     /** Outline of a spent flip pip. */
     val spent: Color,
 ) {
+    /** True when the tide is drawn as a flat band with [hazardStripe] stripes instead of the slime picture. */
+    val stripedHazard: Boolean get() = hazardStripe != hazard
+
     companion object {
         val Default = MinePalette(
             world = Color(0xFF0A0E1F),
