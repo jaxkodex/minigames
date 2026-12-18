@@ -26,6 +26,20 @@ enum class MusicMoment {
     SUMMARY,
 }
 
+/**
+ * The moment for the game state. The summary wins over everything, since [hasResult] is true while the death
+ * sequence is still on screen. Dying comes before paused, which cannot happen together (a run can't pause once
+ * the tide has touched Moth) but must never duck the death fade if it did. Not started covers the menu,
+ * settings and onboarding.
+ */
+fun musicMomentFor(started: Boolean, paused: Boolean, dying: Boolean, hasResult: Boolean): MusicMoment = when {
+    !started -> MusicMoment.MENU
+    hasResult -> MusicMoment.SUMMARY
+    dying -> MusicMoment.DYING
+    paused -> MusicMoment.PAUSED
+    else -> MusicMoment.RUN
+}
+
 /** Which [track] should be audible at [level] (0..1, before the user's volume). */
 data class MusicTarget(val track: MusicTrack, val level: Float)
 

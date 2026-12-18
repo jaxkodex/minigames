@@ -9,6 +9,7 @@ import androidx.annotation.RawRes
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.remember
 import androidx.compose.ui.platform.LocalContext
 import kotlinx.coroutines.delay
@@ -36,6 +37,15 @@ fun rememberMineMusic(): MineMusic {
     }
     DisposableEffect(music) { onDispose { music.release() } }
     return music
+}
+
+/** Pushes the game's [moment] and the user's [volume] (0..100) into [music] after every composition. */
+@Composable
+fun MusicSync(music: MineMusic, moment: MusicMoment, volume: Int) {
+    SideEffect {
+        music.setMoment(moment)
+        music.setVolume(volume)
+    }
 }
 
 /**

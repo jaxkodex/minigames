@@ -226,8 +226,9 @@ JVM test. Where the code differs from the table:
   "Seen" is saved; anyone who has already started a run counts as having seen it. Back and Skip both leave it, and
   only finishing or skipping from the first-run flow starts the run.
 - **Settings.** Music and Effects sliders (0 to 100, default 60 and 80), Haptics, Colorblind mode, Reduced motion, all
-  saved in the game's storage (`data/MineSettings.kt`, read from `SinkingMineViewModel.settings`). **The game has no
-  audio yet**, so the sliders only keep the choice, and a note under them says sound is coming. Toggles show a check
+  saved in the game's storage (`data/MineSettings.kt`, read from `SinkingMineViewModel.settings`). **Music plays now**
+  and the Music slider sets its volume live; there are **no sound effects yet**, so the Effects slider only keeps the
+  choice, and a note under the sliders says effects are coming. Toggles show a check
   (on) or a dash (off) in the thumb, not only a color. Reset best height asks first and clears the board and the best
   run's ghost count, not the settings or the daily record.
 - **Pause.** Only Resume resumes. A tap outside the buttons does nothing, and so does the pause button underneath.
@@ -271,7 +272,7 @@ pass (piece B); work that still needs doing is named in the row.
 | Onboarding, 4 steps and hints | Done: 4 steps drawn as gestures, Skip and Next/Done, shown before the first run and from How to play. The in-run hints show for the first 3 runs | done |
 | Settings screen | Done: sliders, Haptics, Colorblind, Reduced motion, Reset best height with a confirm step, Privacy and credits. The values are saved. Haptics, Colorblind and Reduced motion are wired to the play screen and palette | partly missing |
 | Reduced motion and colorblind modes | Done. Reduced motion covers the play screen, the summary (200 ms fade, no count-up, stagger or pop, 150 ms cross-fade on Retry), the menu (no hover) and How to play (one still frame per step). Colorblind mode draws the tide as a white band with black 45 degree stripes on every screen except the picker thumbnail, tints grip walls #0072B2 and uses the surge and flip replacements. The death flash and ghost death take the tide color, so they are white in this mode | done |
-| Sound | None. The Music and Effects sliders save a value and the settings screen says sound is coming | missing |
+| Sound | Music is done: two loops (menu, settings, onboarding and summary share the menu loop; the run loop plays during a run), ducked to 35% on pause, faded out as Moth dies, set by the Music slider, silenced in the background and released on leaving to the picker. The sound effects in the table above are missing, and the Effects slider only saves a value | partly missing |
 | Game over: ghosts outlasted, taps ignored until Retry | Done: death sequence on the play screen (flash, freeze, tip and sink, HUD fade, hand-off at 700 ms, input locked), then the summary's count-up, staggered rows, chip pop, tap lock, Retry focus, slide-down on Retry and ghost gain row | done |
 | Pause screen: PAUSED, "N M · K GHOSTS LEFT", Resume, Restart, Quit to picker | Done; tap outside does nothing | done |
 | Picker card hazard strip | Done in `SinkingMineThumbnail` | done |

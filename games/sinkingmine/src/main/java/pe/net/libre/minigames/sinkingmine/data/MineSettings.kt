@@ -4,7 +4,8 @@ package pe.net.libre.minigames.sinkingmine.data
  * What the settings screen saves. Read it from `SinkingMineViewModel.settings`; the object is immutable,
  * so a new one replaces it on every change.
  *
- * [music] and [effects] run from 0 to 100. The game has no audio yet, so they only keep the choice.
+ * [music] and [effects] run from 0 to 100. [music] sets the music volume live. The game has no sound effects
+ * yet, so [effects] only keeps the choice.
  */
 data class MineSettings(
     val music: Int = DEFAULT_MUSIC,

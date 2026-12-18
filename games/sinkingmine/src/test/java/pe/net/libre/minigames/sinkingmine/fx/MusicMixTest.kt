@@ -22,6 +22,20 @@ class MusicMixTest {
     }
 
     @Test
+    fun momentFollowsTheGameState() {
+        // started, paused, dying, hasResult
+        assertEquals(MusicMoment.MENU, musicMomentFor(false, false, false, false))
+        assertEquals(MusicMoment.MENU, musicMomentFor(false, true, true, true))
+        assertEquals(MusicMoment.RUN, musicMomentFor(true, false, false, false))
+        assertEquals(MusicMoment.PAUSED, musicMomentFor(true, true, false, false))
+        assertEquals(MusicMoment.DYING, musicMomentFor(true, false, true, false))
+        assertEquals(MusicMoment.DYING, musicMomentFor(true, true, true, false))
+        assertEquals(MusicMoment.SUMMARY, musicMomentFor(true, false, true, true))
+        assertEquals(MusicMoment.SUMMARY, musicMomentFor(true, true, true, true))
+        assertEquals(MusicMoment.SUMMARY, musicMomentFor(true, false, false, true))
+    }
+
+    @Test
     fun targetsPerMoment() {
         assertEquals(MusicTarget(MusicTrack.MENU, 1f), musicTarget(MusicMoment.MENU))
         assertEquals(MusicTarget(MusicTrack.MENU, 1f), musicTarget(MusicMoment.SUMMARY))

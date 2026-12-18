@@ -15,15 +15,18 @@ import pe.net.libre.minigames.core.ui.GameHost
 import pe.net.libre.minigames.core.ui.LightSystemBarIcons
 import pe.net.libre.minigames.core.ui.MiniGame
 import pe.net.libre.minigames.sinkingmine.data.Store
+import pe.net.libre.minigames.sinkingmine.fx.musicMomentFor
 import pe.net.libre.minigames.sinkingmine.ui.LocalMinePalette
 import pe.net.libre.minigames.sinkingmine.ui.MenuActions
 import pe.net.libre.minigames.sinkingmine.ui.MenuScreen
 import pe.net.libre.minigames.sinkingmine.ui.MinePalette
+import pe.net.libre.minigames.sinkingmine.ui.MusicSync
 import pe.net.libre.minigames.sinkingmine.ui.OnboardingScreen
 import pe.net.libre.minigames.sinkingmine.ui.PlayScreen
 import pe.net.libre.minigames.sinkingmine.ui.SettingsScreen
 import pe.net.libre.minigames.sinkingmine.ui.SinkingMineThumbnail
 import pe.net.libre.minigames.sinkingmine.ui.SummaryScreen
+import pe.net.libre.minigames.sinkingmine.ui.rememberMineMusic
 
 object SinkingMineGame : MiniGame {
     override val id = "sinkingmine"
@@ -39,7 +42,15 @@ object SinkingMineGame : MiniGame {
     @Composable
     override fun Content(host: GameHost) {
         val vm = viewModel(key = id) { SinkingMineViewModel(Store(host.storage)) }
-        ForegroundEffect(onForeground = {}, onBackground = vm::pause)
+        val music = rememberMineMusic()
+        MusicSync(music, musicMomentFor(vm.started, vm.paused, vm.dying, vm.result != null), vm.settings.music)
+        ForegroundEffect(
+            onForeground = music::resumeAll,
+            onBackground = {
+                vm.pause()
+                music.pauseAll()
+            },
+        )
         LightSystemBarIcons()
 
         // Leave for the picker with the menu waiting for next time.
