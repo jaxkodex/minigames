@@ -43,6 +43,9 @@ data class MinePalette(
     /** True when the tide is drawn as a flat band with [hazardStripe] stripes instead of the slime picture. */
     val stripedHazard: Boolean get() = hazardStripe != hazard
 
+    /** True in the colorblind set, where wall-jumpable walls are [grip] blue instead of the tile's amber. */
+    val recolorsGrip: Boolean get() = grip != Default.grip
+
     companion object {
         val Default = MinePalette(
             world = Color(0xFF0A0E1F),
