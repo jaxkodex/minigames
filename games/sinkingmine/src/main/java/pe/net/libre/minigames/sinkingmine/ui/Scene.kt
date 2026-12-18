@@ -55,13 +55,23 @@ internal fun DrawScope.drawEcho(sprite: ImageBitmap, cx: Float, cy: Float, size:
     }
 }
 
-/** The tide and its striped band across the full width from [top], dark ground below it. */
-internal fun DrawScope.drawHazardStrip(s: Sprites, top: Float, ground: Color, alpha: Float = 1f) {
+/**
+ * The tide across the full width from [top] at [alpha], with dark ground below it. In the colorblind set it is the
+ * striped band, with its edge where the slime picture's visible surface is.
+ */
+internal fun DrawScope.drawHazardStrip(s: Sprites, p: MinePalette, top: Float, alpha: Float = 1f) {
     val h = size.width * s.hazard.height / s.hazard.width
-    val solidFrom = top + h * HAZARD_SOLID_FROM
+    val striped = p.stripedHazard
+    val solidFrom = if (striped) top + h else top + h * HAZARD_SOLID_FROM
     val rest = (size.height - solidFrom).coerceAtLeast(0f)
-    drawRect(ground.copy(alpha = alpha), Offset(0f, solidFrom), Size(size.width, rest))
-    drawSprite(s.hazard, 0f, top, size.width, h, alpha)
+    drawRect(p.world.copy(alpha = alpha), Offset(0f, solidFrom), Size(size.width, rest))
+    if (striped) {
+        drawSceneStripes(p, top + h * HAZARD_SURFACE_FROM, top + h, alpha)
+    } else {
+        drawSprite(s.hazard, 0f, top, size.width, h, alpha)
+    }
 }
 
+/** Where the visible surface of the slime sits in its picture, as a share of the picture's height. */
+internal const val HAZARD_SURFACE_FROM = 0.25f
 private const val HAZARD_SOLID_FROM = 0.75f

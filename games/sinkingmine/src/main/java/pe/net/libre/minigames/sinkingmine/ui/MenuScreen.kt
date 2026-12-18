@@ -53,42 +53,49 @@ private const val MENU_ECHO = 80f
 private const val BACKDROP_DIM = 0.55f
 private const val HAZARD_TOP = 0.865f
 
+/** What the menu's four buttons do. */
+internal class MenuActions(
+    val onPlay: () -> Unit,
+    val onDaily: () -> Unit,
+    val onSettings: () -> Unit,
+    val onHowToPlay: () -> Unit,
+)
+
 /** Main menu: logo, the scene, best height, Play, the daily shaft, Settings and How to play. */
 @Composable
 internal fun MenuScreen(
     best: Long?,
     daily: DailyStatus,
-    onPlay: () -> Unit,
-    onDaily: () -> Unit,
-    onSettings: () -> Unit,
-    onHowToPlay: () -> Unit,
+    actions: MenuActions,
     modifier: Modifier = Modifier,
+    reducedMotion: Boolean = false,
 ) {
     val p = LocalMinePalette.current
     val sprites = rememberSprites()
     Box(modifier.fillMaxSize().background(p.world)) {
         Canvas(Modifier.fillMaxSize()) {
             drawShaftCover(sprites, p.world.copy(alpha = BACKDROP_DIM))
-            drawHazardStrip(sprites, size.height * HAZARD_TOP, p.world, alpha = 0.55f)
+            // Stripes behind the bottom buttons are busier than the slime, so they sit fainter.
+            drawHazardStrip(sprites, p, size.height * HAZARD_TOP, alpha = if (p.stripedHazard) 0.25f else 0.55f)
         }
         Column(Modifier.fillMaxSize().safeDrawingPadding(), horizontalAlignment = Alignment.CenterHorizontally) {
             Canvas(
                 Modifier.padding(top = 24.dp, start = 45.dp, end = 45.dp).fillMaxWidth()
                     .aspectRatio(sprites.logo.width / sprites.logo.height.toFloat()),
             ) { drawSprite(sprites.logo, 0f, 0f, size.width, size.height) }
-            MenuScene(sprites, Modifier.weight(1f).fillMaxWidth())
+            MenuScene(sprites, reducedMotion, Modifier.weight(1f).fillMaxWidth())
             Column(Modifier.padding(horizontal = 24.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 BestCard(best)
-                MineButton("PLAY", onPlay, Modifier.fillMaxWidth())
-                DailyCard(daily, onDaily)
+                MineButton("PLAY", actions.onPlay, Modifier.fillMaxWidth())
+                DailyCard(daily, actions.onDaily)
             }
             Spacer(Modifier.height(28.dp))
             Row(
                 Modifier.fillMaxWidth().padding(start = 24.dp, end = 24.dp, bottom = 24.dp),
                 horizontalArrangement = Arrangement.spacedBy(12.dp),
             ) {
-                MineButton("Settings", onSettings, Modifier.weight(1f), ButtonKind.Outline)
-                MineButton("How to play", onHowToPlay, Modifier.weight(1f), ButtonKind.Outline)
+                MineButton("Settings", actions.onSettings, Modifier.weight(1f), ButtonKind.Outline)
+                MineButton("How to play", actions.onHowToPlay, Modifier.weight(1f), ButtonKind.Outline)
             }
         }
     }
@@ -96,11 +103,8 @@ internal fun MenuScreen(
 
 /** Moth on a platform, hovering, with two ghosts over the shaft. */
 @Composable
-private fun MenuScene(s: Sprites, modifier: Modifier = Modifier) {
-    val idle = rememberInfiniteTransition(label = "idle")
-    val hover by idle.animateFloat(
-        -1f, 1f, infiniteRepeatable(tween(1400, easing = FastOutSlowInEasing), RepeatMode.Reverse), label = "hover",
-    )
+private fun MenuScene(s: Sprites, reducedMotion: Boolean, modifier: Modifier = Modifier) {
+    val hover = if (reducedMotion) 0f else mothHover()
     Canvas(modifier) {
         val k = min(size.width / SCENE_W, size.height / SCENE_H)
         val ox = (size.width - SCENE_W * k) / 2f
@@ -112,6 +116,16 @@ private fun MenuScene(s: Sprites, modifier: Modifier = Modifier) {
         for ((left, walk) in SLABS) drawSlab(s, x(left), y(walk), SLAB_WIDTH * k)
         drawHoveringMoth(s, x(MOTH_X), y(MOTH_FEET), MENU_MOTH * k, hover)
     }
+}
+
+/** Moth's idle hover, -1 to 1 and back. */
+@Composable
+private fun mothHover(): Float {
+    val idle = rememberInfiniteTransition(label = "idle")
+    val hover by idle.animateFloat(
+        -1f, 1f, infiniteRepeatable(tween(1400, easing = FastOutSlowInEasing), RepeatMode.Reverse), label = "hover",
+    )
+    return hover
 }
 
 private val SLABS = listOf(40f to 43f, 200f to 103f, 61f to 194f, 111f to 233f)

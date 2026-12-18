@@ -118,6 +118,15 @@ private fun DrawScope.drawHazard(v: View, s: Sprites, style: MineStyle) {
     val tileW = 540f * v.scale
     val tileH = tileW * s.hazard.height / s.hazard.width
     val top = v.sy(w.lavaY + v.tideLift) + sin(w.steps * 0.06f) * 4f * v.scale
+    // The visible edge of the slime sits a little below the top of its picture.
+    val edge = top + SURFACE_INSET * v.dp
+    if (style.palette.stripedHazard) drawStripedTide(v, style, edge) else drawSlime(v, s, style, top, tileW, tileH)
+    drawSurgeWarning(v, style, edge)
+    drawSurgeChevrons(v, style, edge)
+}
+
+private fun DrawScope.drawSlime(v: View, s: Sprites, style: MineStyle, top: Float, tileW: Float, tileH: Float) {
+    val w = v.world
     val body = top + tileH * 0.85f
     if (body < v.height) {
         drawRect(
@@ -135,10 +144,6 @@ private fun DrawScope.drawHazard(v: View, s: Sprites, style: MineStyle) {
         val by = top + tileH * 0.35f - phase * 70f * v.scale
         drawCircle(style.slimeBubble.copy(alpha = (1f - phase) * 0.8f), (3f + i % 3 * 2f) * v.scale, Offset(bx, by))
     }
-    // The visible edge of the slime sits a little below the top of its picture.
-    val edge = top + SURFACE_INSET * v.dp
-    drawSurgeWarning(v, style, edge)
-    drawSurgeChevrons(v, style, edge)
 }
 
 private fun DrawScope.drawSurface(

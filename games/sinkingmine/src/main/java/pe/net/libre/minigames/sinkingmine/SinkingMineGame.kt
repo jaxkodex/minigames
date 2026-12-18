@@ -15,14 +15,18 @@ import pe.net.libre.minigames.core.ui.GameHost
 import pe.net.libre.minigames.core.ui.LightSystemBarIcons
 import pe.net.libre.minigames.core.ui.MiniGame
 import pe.net.libre.minigames.sinkingmine.data.Store
+import pe.net.libre.minigames.sinkingmine.fx.musicMomentFor
 import pe.net.libre.minigames.sinkingmine.ui.LocalMinePalette
+import pe.net.libre.minigames.sinkingmine.ui.MenuActions
 import pe.net.libre.minigames.sinkingmine.ui.MenuScreen
 import pe.net.libre.minigames.sinkingmine.ui.MinePalette
+import pe.net.libre.minigames.sinkingmine.ui.MusicSync
 import pe.net.libre.minigames.sinkingmine.ui.OnboardingScreen
 import pe.net.libre.minigames.sinkingmine.ui.PlayScreen
 import pe.net.libre.minigames.sinkingmine.ui.SettingsScreen
 import pe.net.libre.minigames.sinkingmine.ui.SinkingMineThumbnail
 import pe.net.libre.minigames.sinkingmine.ui.SummaryScreen
+import pe.net.libre.minigames.sinkingmine.ui.rememberMineMusic
 
 object SinkingMineGame : MiniGame {
     override val id = "sinkingmine"
@@ -38,7 +42,15 @@ object SinkingMineGame : MiniGame {
     @Composable
     override fun Content(host: GameHost) {
         val vm = viewModel(key = id) { SinkingMineViewModel(Store(host.storage)) }
-        ForegroundEffect(onForeground = {}, onBackground = vm::pause)
+        val music = rememberMineMusic()
+        MusicSync(music, musicMomentFor(vm.started, vm.paused, vm.dying, vm.result != null), vm.settings.music)
+        ForegroundEffect(
+            onForeground = music::resumeAll,
+            onBackground = {
+                vm.pause()
+                music.pauseAll()
+            },
+        )
         LightSystemBarIcons()
 
         // Leave for the picker with the menu waiting for next time.
@@ -59,7 +71,12 @@ object SinkingMineGame : MiniGame {
                     )
                     // The summary arrives over the frozen play screen.
                     if (result != null) {
-                        SummaryScreen(result = result, onRetry = vm::retry, onMenu = vm::toMenu)
+                        SummaryScreen(
+                            result = result,
+                            onRetry = vm::retry,
+                            onMenu = vm::toMenu,
+                            reducedMotion = vm.settings.reducedMotion,
+                        )
                     }
                 } else {
                     MenuFlow(menu)
@@ -91,10 +108,13 @@ object SinkingMineGame : MiniGame {
                 MenuScreen(
                     best = menu.best,
                     daily = menu.dailyStatus(now),
-                    onPlay = { menu.play(daily = false) },
-                    onDaily = { menu.play(daily = true) },
-                    onSettings = menu::openSettings,
-                    onHowToPlay = menu::openHowToPlay,
+                    actions = MenuActions(
+                        onPlay = { menu.play(daily = false) },
+                        onDaily = { menu.play(daily = true) },
+                        onSettings = menu::openSettings,
+                        onHowToPlay = menu::openHowToPlay,
+                    ),
+                    reducedMotion = menu.settings.reducedMotion,
                 )
             }
             MineScreen.SETTINGS -> SettingsScreen(
@@ -107,6 +127,7 @@ object SinkingMineGame : MiniGame {
             MineScreen.ONBOARDING -> OnboardingScreen(
                 lastLabel = if (menu.onboardingStartsRun) "Play" else "Done",
                 onFinish = menu::finishOnboarding,
+                reducedMotion = menu.settings.reducedMotion,
             )
         }
     }

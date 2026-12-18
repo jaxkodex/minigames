@@ -27,9 +27,9 @@ private class WallFrame(val v: View, s: Sprites) {
 }
 
 /**
- * Each side is a column of spans. Grip spans are the notched amber tile. Plain spans are the same
- * tile in grayscale, cut off at the wall's edge so the notches that stick out are gone. A bright
- * line marks each end of a grip span.
+ * Each side is a column of spans. Grip spans are the notched amber tile, or in colorblind mode the
+ * same tile tinted to the grip blue. Plain spans are the same tile in grayscale, cut off at the
+ * wall's edge so the notches that stick out are gone. A bright line marks each end of a grip span.
  */
 internal fun DrawScope.drawWalls(v: View, s: Sprites, style: MineStyle) {
     val frame = WallFrame(v, s)
@@ -57,7 +57,7 @@ private fun DrawScope.drawSpan(
     val from = max(y0, f.lo - f.tileWorld)
     val to = min(y1, f.hi + f.tileWorld)
     val reach = if (span.grip) f.tileWidth else f.physical
-    val filter = if (span.grip) null else style.plainWall
+    val filter = if (span.grip) style.gripWall else style.plainWall
     clipRect(0f, f.v.sy(to), reach, f.v.sy(from)) {
         for (k in floor(from / f.tileWorld).toInt()..ceil(to / f.tileWorld).toInt()) {
             val top = f.v.sy((k + 1) * f.tileWorld)

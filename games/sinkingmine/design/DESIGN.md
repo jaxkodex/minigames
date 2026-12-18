@@ -152,13 +152,14 @@ farthest from the ghosts already there. A ghost with the tide at its heels ignor
 third ghost shares a slab in about 4 to 17% of the steps (`GhostBunchingTest`). Extra slabs are not used: some crumble. Its death lasts 900 ms, then it is removed. The score is height only.
 
 A faded echo of Moth, derived from the idle sprite, never a threat. Grayscale idle sprite at 20%,
-12% within 24 dp of Moth, no outline, no collision, drawn behind Moth and platforms. At most 6 on
-screen; past that the farthest fade out over 300 ms. Death in the tide: coral tint at 50%, sinks
+12% within 24 dp of Moth, no outline, no collision, drawn behind Moth and platforms. At most 3 on
+screen, fades included; the others wait for a slot to free up, which takes 300 ms. Death in the tide: coral tint at 50%, sinks
 12 dp and flattens to 70% (0 to 400 ms), dissolves to 8% with 5 drip lines (400 to 900 ms). The
 HUD counter ticks down with a pulse and a soft "blip", no haptic.
 
-In code (`GhostVisibility`, `RenderGhosts.kt`): a ghost being caught always takes one of the six slots, so its
-death is seen; the rest are the nearest to the camera centre. Dying ghosts are drawn over the tide, or the slime
+In code (`GhostVisibility`, `RenderGhosts.kt`): three slots, and a ghost keeps its slot while it stays in view, so ghosts do not swap
+as others come nearer. Free slots go to a ghost being caught first, so its death is seen, then to the nearest to
+the camera centre. If all three are held and one starts dying, the farthest living one fades out to make room. Dying ghosts are drawn over the tide, or the slime
 would hide the whole death. Moth, platforms and the tide still draw over living ghosts.
 
 ## Motion and feedback
@@ -225,8 +226,9 @@ JVM test. Where the code differs from the table:
   "Seen" is saved; anyone who has already started a run counts as having seen it. Back and Skip both leave it, and
   only finishing or skipping from the first-run flow starts the run.
 - **Settings.** Music and Effects sliders (0 to 100, default 60 and 80), Haptics, Colorblind mode, Reduced motion, all
-  saved in the game's storage (`data/MineSettings.kt`, read from `SinkingMineViewModel.settings`). **The game has no
-  audio yet**, so the sliders only keep the choice, and a note under them says sound is coming. Toggles show a check
+  saved in the game's storage (`data/MineSettings.kt`, read from `SinkingMineViewModel.settings`). **Music plays now**
+  and the Music slider sets its volume live; there are **no sound effects yet**, so the Effects slider only keeps the
+  choice, and a note under the sliders says effects are coming. Toggles show a check
   (on) or a dash (off) in the thumb, not only a color. Reset best height asks first and clears the board and the best
   run's ghost count, not the settings or the daily record.
 - **Pause.** Only Resume resumes. A tap outside the buttons does nothing, and so does the pause button underneath.
@@ -246,7 +248,7 @@ pass (piece B); work that still needs doing is named in the row.
 
 | Design | Code | Kind |
 |---|---|---|
-| Ghosts are atmosphere runners with a "ghosts left" counter | Done: 14 AI climbers, grayscale idle (jump pose while hopping) at 20%, 12% near Moth, at most 6 drawn with 300 ms fades, coral sinking death with drips | done |
+| Ghosts are atmosphere runners with a "ghosts left" counter | Done: 14 AI climbers, grayscale idle (jump pose while hopping) at 20%, 12% near Moth, at most 3 drawn with sticky slots and 300 ms fades, coral sinking death with drips | done |
 | Gems not in the design | Done: gems, gem score and the gem counter are gone | done |
 | Flip: 3 charges, HUD pips | Done: 3 charges, +1 per 100 m, free return, 0.67 s lockout; three diamond pips in the HUD | done |
 | Dash READY pill in the HUD, 1.2 s cooldown | Done: pill with icon, refilling bar and READY or seconds left | done |
@@ -269,8 +271,8 @@ pass (piece B); work that still needs doing is named in the row.
 | Menu: Daily shaft, Settings, How to play | Done: logo, scene with Moth (hovering) and two ghosts, BEST card (`--` with no best), Play, Daily shaft card, Settings, How to play. Quit to picker moved to the pause screen and system back | done |
 | Onboarding, 4 steps and hints | Done: 4 steps drawn as gestures, Skip and Next/Done, shown before the first run and from How to play. The in-run hints show for the first 3 runs | done |
 | Settings screen | Done: sliders, Haptics, Colorblind, Reduced motion, Reset best height with a confirm step, Privacy and credits. The values are saved. Haptics, Colorblind and Reduced motion are wired to the play screen and palette | partly missing |
-| Reduced motion and colorblind modes | Wired: the settings drive `reducedMotion`, haptics and the colorblind palette. The menu and summary animations don't follow reduced motion yet, and colorblind hazard stripes are piece E | partly missing |
-| Sound | None. The Music and Effects sliders save a value and the settings screen says sound is coming | missing |
+| Reduced motion and colorblind modes | Done. Reduced motion covers the play screen, the summary (200 ms fade, no count-up, stagger or pop, 150 ms cross-fade on Retry), the menu (no hover) and How to play (one still frame per step). Colorblind mode draws the tide as a white band with black 45 degree stripes on every screen except the picker thumbnail, tints grip walls #0072B2 and uses the surge and flip replacements. The death flash and ghost death take the tide color, so they are white in this mode | done |
+| Sound | Music is done: two loops (menu, settings, onboarding and summary share the menu loop; the run loop plays during a run), ducked to 35% on pause, faded out as Moth dies, set by the Music slider, silenced in the background and released on leaving to the picker. The sound effects in the table above are missing, and the Effects slider only saves a value | partly missing |
 | Game over: ghosts outlasted, taps ignored until Retry | Done: death sequence on the play screen (flash, freeze, tip and sink, HUD fade, hand-off at 700 ms, input locked), then the summary's count-up, staggered rows, chip pop, tap lock, Retry focus, slide-down on Retry and ghost gain row | done |
 | Pause screen: PAUSED, "N M · K GHOSTS LEFT", Resume, Restart, Quit to picker | Done; tap outside does nothing | done |
 | Picker card hazard strip | Done in `SinkingMineThumbnail` | done |

@@ -56,7 +56,7 @@ fun PlayScreen(
         vm.reducedMotion = reducedMotion
         haptics.enabled = hapticsEnabled
     }
-    val palette = MinePalette.Default
+    val palette = LocalMinePalette.current
     val density = LocalDensity.current
     val topInset = WindowInsets.safeDrawing.getTop(density).toFloat()
     val style = remember(palette, topInset) { MineStyle(palette, topInset) }

@@ -82,7 +82,7 @@ internal fun SettingsScreen(
                 VolumeRow("Music", settings.music) { onChange(settings.copy(music = it)) }
                 VolumeRow("Effects", settings.effects) { onChange(settings.copy(effects = it)) }
                 Text(
-                    "Sound is coming soon. The sliders save your choice for then.",
+                    "Sound effects are coming soon. The Effects slider saves your choice for then.",
                     color = p.textDisabled, fontFamily = NunitoSemiBold, fontSize = 12.sp,
                     modifier = Modifier.padding(horizontal = 4.dp),
                 )

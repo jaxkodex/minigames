@@ -53,22 +53,17 @@ import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import pe.net.libre.minigames.sinkingmine.RunResult
+import pe.net.libre.minigames.sinkingmine.fx.SummaryTimeline
 import pe.net.libre.minigames.sinkingmine.logic.GhostPack
 import pe.net.libre.minigames.sinkingmine.logic.causeLine
 import pe.net.libre.minigames.sinkingmine.logic.ghostsDelta
 import pe.net.libre.minigames.sinkingmine.logic.timeText
 import kotlin.math.roundToInt
 
-/** Timeline in milliseconds from the moment the summary appears (700 ms into the spec's 1.4 s). */
-private const val OVERLAY_MS = 400
-private const val COUNT_MS = 400
-private const val ROWS_FROM_MS = 400
+/** Row timings. The rest of the timeline (700 ms into the spec's 1.4 s) is in [SummaryTimeline]. */
 private const val ROW_STAGGER_MS = 60
 private const val ROW_MS = 160
-private const val READY_MS = 700
-
-/** The retry slide: the summary drops off the bottom before the new run starts. */
-private const val LEAVE_MS = 160
+private const val BOB_MS = 1800
 private val RiseDistance = 12.dp
 
 private const val CHIP_PEAK = 1.1f
@@ -92,7 +87,9 @@ private val BigNumber = TextStyle(
 /**
  * The run summary over the shaft: Moth half in the tide, "RUN OVER", the height counting up, the cause,
  * four rows, Retry and Menu. It fades in over the frozen play screen. Taps on the buttons are ignored until
- * [READY_MS] after it appears (1.4 s after the hit), when Retry takes focus. [onRetry] runs after the slide-down.
+ * [SummaryTimeline.readyMs] after it appears (1.4 s after the hit), when Retry takes focus. [onRetry] runs after the
+ * slide-down. With [reducedMotion] there is no count-up, row stagger, chip pop, slide or bobbing Moth: the whole
+ * screen fades in over 200 ms, takes taps then, and cross-fades out over 150 ms on Retry.
  */
 @Composable
 internal fun SummaryScreen(
@@ -100,23 +97,25 @@ internal fun SummaryScreen(
     onRetry: () -> Unit,
     onMenu: () -> Unit,
     modifier: Modifier = Modifier,
+    reducedMotion: Boolean = false,
 ) {
+    val timeline = remember(reducedMotion) { SummaryTimeline(reducedMotion) }
     val sprites = rememberSprites()
     var ready by remember { mutableStateOf(false) }
     val leave = remember { Animatable(0f) }
     val overlay = remember { Animatable(0f) }
     val scope = rememberCoroutineScope()
     val retryFocus = remember { FocusRequester() }
-    LaunchedEffect(Unit) { overlay.animateTo(1f, tween(OVERLAY_MS, easing = LinearEasing)) }
+    LaunchedEffect(Unit) { overlay.animateTo(1f, tween(timeline.fadeInMs, easing = LinearEasing)) }
     LaunchedEffect(Unit) {
-        delay(READY_MS.toLong())
+        delay(timeline.readyMs.toLong())
         ready = true
         runCatching { retryFocus.requestFocus() }
     }
     val retry = {
         if (ready && leave.value == 0f) {
             scope.launch {
-                leave.animateTo(1f, tween(LEAVE_MS, easing = FastOutSlowInEasing))
+                leave.animateTo(1f, tween(timeline.leaveMs, easing = FastOutSlowInEasing))
                 onRetry()
             }
         }
@@ -124,28 +123,34 @@ internal fun SummaryScreen(
     Box(
         modifier
             .fillMaxSize()
-            .graphicsLayer { translationY = leave.value * size.height }
+            .graphicsLayer {
+                if (reducedMotion) {
+                    alpha = overlay.value * (1f - leave.value)
+                } else {
+                    translationY = leave.value * size.height
+                }
+            }
             // Swallows touches that miss a button, so nothing reaches the frozen game underneath.
             .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null, onClick = {}),
     ) {
-        SummaryScene(sprites, Modifier.fillMaxSize().graphicsLayer { alpha = overlay.value })
+        SummaryScene(
+            sprites, reducedMotion,
+            Modifier.fillMaxSize().graphicsLayer { alpha = if (reducedMotion) 1f else overlay.value },
+        )
         Column(Modifier.fillMaxSize().safeDrawingPadding().padding(horizontal = 20.dp)) {
-            SummaryHeader(result)
+            SummaryHeader(result, timeline)
             Spacer(Modifier.weight(1f))
-            SummaryBody(result, retryFocus, onRetry = { retry() }, onMenu = { if (ready) onMenu() })
+            SummaryBody(result, timeline, retryFocus, onRetry = { retry() }, onMenu = { if (ready) onMenu() })
         }
     }
 }
 
 /** The shaft above the tide, the striped band, and Moth on its side half sunk in it. */
 @Composable
-private fun SummaryScene(s: Sprites, modifier: Modifier = Modifier) {
+private fun SummaryScene(s: Sprites, reducedMotion: Boolean, modifier: Modifier = Modifier) {
     val p = LocalMinePalette.current
-    val waves = rememberInfiniteTransition(label = "waves")
-    val bob by waves.animateFloat(
-        -1f, 1f, infiniteRepeatable(tween(1800, easing = FastOutSlowInEasing), RepeatMode.Reverse), label = "bob",
-    )
-    val ground = lerp(p.world, p.hazard, GROUND_TINT)
+    val bob = if (reducedMotion) 0f else mothBob()
+    val ground = if (p.stripedHazard) p.world else lerp(p.world, p.hazard, GROUND_TINT)
     Canvas(modifier.background(ground)) {
         val top = size.height * TIDE_TOP
         val bgH = s.bg.height * size.width / s.bg.width
@@ -160,16 +165,34 @@ private fun SummaryScene(s: Sprites, modifier: Modifier = Modifier) {
         rotate(DEAD_TILT + bob * 4f, Offset(cx, cy)) {
             drawSprite(s.dead, cx - m / 2, cy - m / 2, m, m)
         }
-        drawSprite(s.hazard, 0f, hazardTop, size.width, hh)
+        if (p.stripedHazard) {
+            drawSceneStripes(p, hazardTop + hh * HAZARD_SURFACE_FROM, hazardTop + hh)
+        } else {
+            drawSprite(s.hazard, 0f, hazardTop, size.width, hh)
+        }
     }
 }
 
+/** The dead Moth's slow bob, -1 to 1 and back. */
 @Composable
-private fun SummaryHeader(result: RunResult) {
+private fun mothBob(): Float {
+    val waves = rememberInfiniteTransition(label = "waves")
+    val bob by waves.animateFloat(
+        -1f, 1f, infiniteRepeatable(tween(BOB_MS, easing = FastOutSlowInEasing), RepeatMode.Reverse), label = "bob",
+    )
+    return bob
+}
+
+@Composable
+private fun SummaryHeader(result: RunResult, timeline: SummaryTimeline) {
     val p = LocalMinePalette.current
-    val shown = remember { Animatable(0f) }
+    val shown = remember { Animatable(if (timeline.countMs == 0) result.meters.toFloat() else 0f) }
     LaunchedEffect(result.meters) {
-        shown.animateTo(result.meters.toFloat(), tween(COUNT_MS, easing = LinearOutSlowInEasing))
+        if (timeline.countMs == 0) {
+            shown.snapTo(result.meters.toFloat())
+        } else {
+            shown.animateTo(result.meters.toFloat(), tween(timeline.countMs, easing = LinearOutSlowInEasing))
+        }
     }
     Column(Modifier.padding(top = 36.dp)) {
         Row(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -192,17 +215,18 @@ private fun SummaryHeader(result: RunResult) {
                 modifier = Modifier.padding(start = 8.dp, bottom = 10.dp),
             )
         }
-        if (result.rank == 0) NewBestChip(gainOver(result))
+        if (result.rank == 0) NewBestChip(gainOver(result), timeline)
     }
 }
 
 /** NEW BEST with the gain over the old best. It pops to 1.1x and settles when the rows start to arrive. */
 @Composable
-private fun NewBestChip(gain: Int) {
+private fun NewBestChip(gain: Int, timeline: SummaryTimeline) {
     val p = LocalMinePalette.current
-    val pop = remember { Animatable(0f) }
+    val pop = remember { Animatable(if (timeline.reduced) 1f else 0f) }
     LaunchedEffect(Unit) {
-        delay(ROWS_FROM_MS.toLong())
+        if (timeline.reduced) return@LaunchedEffect
+        delay(timeline.rowsFromMs.toLong())
         pop.animateTo(CHIP_PEAK, tween(CHIP_RISE_MS, easing = FastOutSlowInEasing))
         pop.animateTo(1f, tween(CHIP_SETTLE_MS, easing = FastOutSlowInEasing))
     }
@@ -232,6 +256,7 @@ internal fun gainOver(r: RunResult): Int = r.previousBest?.let { (r.meters - it)
 @Composable
 private fun SummaryBody(
     result: RunResult,
+    timeline: SummaryTimeline,
     retryFocus: FocusRequester,
     onRetry: () -> Unit,
     onMenu: () -> Unit,
@@ -240,7 +265,7 @@ private fun SummaryBody(
     val gain = gainOver(result)
     val best = maxOf(result.meters, result.previousBest ?: 0)
     val ghostGain = ghostsDelta(result.ghostsOutlasted, result.previousBestGhosts)
-    Reveal(0) {
+    Reveal(0, timeline) {
         Text(
             causeLine(result.meters, result.besideGrip, result.gripOrdinal), color = p.textSecondary,
             fontFamily = NunitoSemiBold, fontWeight = FontWeight.SemiBold, fontSize = 14.sp,
@@ -248,29 +273,30 @@ private fun SummaryBody(
         )
     }
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        Reveal(1) { StatRow("Best", "$best m", if (result.rank == 0 && gain > 0) "+$gain" else null) }
-        Reveal(2) { StatRow("Time", timeText(result.seconds)) }
-        Reveal(3) {
+        Reveal(1, timeline) { StatRow("Best", "$best m", if (result.rank == 0 && gain > 0) "+$gain" else null) }
+        Reveal(2, timeline) { StatRow("Time", timeText(result.seconds)) }
+        Reveal(3, timeline) {
             val outlasted = "${result.ghostsOutlasted} / ${GhostPack.GHOST_COUNT}"
             StatRow("Ghosts outlasted", outlasted, ghostGain?.let { "+$it" })
         }
-        Reveal(ROW_COUNT) { StatRow("Flips used", "${result.flips}") }
+        Reveal(ROW_COUNT, timeline) { StatRow("Flips used", "${result.flips}") }
     }
     Spacer(Modifier.height(36.dp))
-    Reveal(ROW_COUNT + 1) {
+    Reveal(ROW_COUNT + 1, timeline) {
         MineButton("Retry", onRetry, Modifier.fillMaxWidth().focusRequester(retryFocus))
     }
     Spacer(Modifier.height(12.dp))
-    Reveal(ROW_COUNT + 1) { MineButton("Menu", onMenu, Modifier.fillMaxWidth(), ButtonKind.Outline) }
+    Reveal(ROW_COUNT + 1, timeline) { MineButton("Menu", onMenu, Modifier.fillMaxWidth(), ButtonKind.Outline) }
     Spacer(Modifier.height(28.dp))
 }
 
-/** Slides [content] up 12 dp and fades it in, [index] steps of 60 ms after the rows start. */
+/** Slides [content] up 12 dp and fades it in, [index] steps of 60 ms after the rows start. Shown at once if reduced. */
 @Composable
-private fun Reveal(index: Int, content: @Composable () -> Unit) {
-    val t = remember { Animatable(0f) }
+private fun Reveal(index: Int, timeline: SummaryTimeline, content: @Composable () -> Unit) {
+    val t = remember { Animatable(if (timeline.reduced) 1f else 0f) }
     LaunchedEffect(Unit) {
-        delay((ROWS_FROM_MS + index * ROW_STAGGER_MS).toLong())
+        if (timeline.reduced) return@LaunchedEffect
+        delay((timeline.rowsFromMs + index * ROW_STAGGER_MS).toLong())
         t.animateTo(1f, tween(ROW_MS, easing = LinearOutSlowInEasing))
     }
     Box(
