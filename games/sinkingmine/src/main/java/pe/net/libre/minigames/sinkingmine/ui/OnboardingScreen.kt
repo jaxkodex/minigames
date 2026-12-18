@@ -50,11 +50,16 @@ import kotlin.math.abs
 import kotlin.math.sin
 
 /** One onboarding step: its title and the caption under it. */
-private enum class OnboardingStep(val title: String, val caption: String) {
-    MOVE("Move", "DRAG ON THE LEFT HALF. THE STICK APPEARS WHERE YOU TOUCH"),
-    JUMP("Jump", "TAP THE RIGHT HALF TO JUMP. HOLD FOR HIGHER"),
-    DASH("Dash", "FLICK SIDEWAYS ON THE RIGHT HALF. IT RECHARGES IN ABOUT A SECOND"),
-    FLIP("Flip", "TAP THE FLIP BUTTON. 3 CHARGES PER RUN"),
+private enum class OnboardingStep(val title: String, val caption: String, val stillPhase: Float) {
+    // [stillPhase] is the frame shown with Reduced motion on, where the gesture reads best.
+    // Stick pushed fully right, Moth running that way.
+    MOVE("Move", "DRAG ON THE LEFT HALF. THE STICK APPEARS WHERE YOU TOUCH", 0.25f),
+    // Top of the hop, with the hold ring half grown.
+    JUMP("Jump", "TAP THE RIGHT HALF TO JUMP. HOLD FOR HIGHER", 0.35f),
+    // Ring mid-slide with the arrow, trail and dash afterimages at full strength.
+    DASH("Dash", "FLICK SIDEWAYS ON THE RIGHT HALF. IT RECHARGES IN ABOUT A SECOND", 0.3f),
+    // Rest frame: flipped Moth, down arrow and the button ring at its normal size.
+    FLIP("Flip", "TAP THE FLIP BUTTON. 3 CHARGES PER RUN", 0f),
 }
 
 /** Frame the scene is designed on, in dp. Horizontal positions scale with the width, vertical ones with the height. */
@@ -82,15 +87,14 @@ internal fun OnboardingScreen(
     lastLabel: String,
     onFinish: () -> Unit,
     modifier: Modifier = Modifier,
+    reducedMotion: Boolean = false,
 ) {
     val p = LocalMinePalette.current
     val sprites = rememberSprites()
     var index by remember { mutableIntStateOf(0) }
     val step = OnboardingStep.entries[index]
     val last = index == OnboardingStep.entries.lastIndex
-    val clock = rememberInfiniteTransition(label = "onboarding")
-    val cycle = infiniteRepeatable<Float>(tween(CYCLE_MS, easing = LinearEasing), RepeatMode.Restart)
-    val phase by clock.animateFloat(0f, 1f, cycle, label = "phase")
+    val phase = if (reducedMotion) step.stillPhase else loopingPhase()
 
     Box(modifier.fillMaxSize().background(p.world)) {
         Canvas(Modifier.fillMaxSize()) {
@@ -125,6 +129,15 @@ internal fun OnboardingScreen(
             )
         }
     }
+}
+
+/** The demo's 0 to 1 phase, restarting every [CYCLE_MS]. */
+@Composable
+private fun loopingPhase(): Float {
+    val clock = rememberInfiniteTransition(label = "onboarding")
+    val cycle = infiniteRepeatable<Float>(tween(CYCLE_MS, easing = LinearEasing), RepeatMode.Restart)
+    val phase by clock.animateFloat(0f, 1f, cycle, label = "phase")
+    return phase
 }
 
 @Composable

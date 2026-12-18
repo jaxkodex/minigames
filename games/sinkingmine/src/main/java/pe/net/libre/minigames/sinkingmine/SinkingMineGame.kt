@@ -16,6 +16,7 @@ import pe.net.libre.minigames.core.ui.LightSystemBarIcons
 import pe.net.libre.minigames.core.ui.MiniGame
 import pe.net.libre.minigames.sinkingmine.data.Store
 import pe.net.libre.minigames.sinkingmine.ui.LocalMinePalette
+import pe.net.libre.minigames.sinkingmine.ui.MenuActions
 import pe.net.libre.minigames.sinkingmine.ui.MenuScreen
 import pe.net.libre.minigames.sinkingmine.ui.MinePalette
 import pe.net.libre.minigames.sinkingmine.ui.OnboardingScreen
@@ -96,10 +97,13 @@ object SinkingMineGame : MiniGame {
                 MenuScreen(
                     best = menu.best,
                     daily = menu.dailyStatus(now),
-                    onPlay = { menu.play(daily = false) },
-                    onDaily = { menu.play(daily = true) },
-                    onSettings = menu::openSettings,
-                    onHowToPlay = menu::openHowToPlay,
+                    actions = MenuActions(
+                        onPlay = { menu.play(daily = false) },
+                        onDaily = { menu.play(daily = true) },
+                        onSettings = menu::openSettings,
+                        onHowToPlay = menu::openHowToPlay,
+                    ),
+                    reducedMotion = menu.settings.reducedMotion,
                 )
             }
             MineScreen.SETTINGS -> SettingsScreen(
@@ -112,6 +116,7 @@ object SinkingMineGame : MiniGame {
             MineScreen.ONBOARDING -> OnboardingScreen(
                 lastLabel = if (menu.onboardingStartsRun) "Play" else "Done",
                 onFinish = menu::finishOnboarding,
+                reducedMotion = menu.settings.reducedMotion,
             )
         }
     }
