@@ -78,6 +78,12 @@ android {
     }
 
     buildTypes {
+        // Debug builds install next to the Play version, with their own data, so a phone with
+        // the store app can still run local builds.
+        debug {
+            applicationIdSuffix = ".dev"
+            versionNameSuffix = "-dev"
+        }
         release {
             signingConfig = signingConfigs.findByName("release")
             optimization {
