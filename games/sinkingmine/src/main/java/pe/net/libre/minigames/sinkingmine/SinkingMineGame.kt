@@ -59,7 +59,12 @@ object SinkingMineGame : MiniGame {
                     )
                     // The summary arrives over the frozen play screen.
                     if (result != null) {
-                        SummaryScreen(result = result, onRetry = vm::retry, onMenu = vm::toMenu)
+                        SummaryScreen(
+                            result = result,
+                            onRetry = vm::retry,
+                            onMenu = vm::toMenu,
+                            reducedMotion = vm.settings.reducedMotion,
+                        )
                     }
                 } else {
                     MenuFlow(menu)
