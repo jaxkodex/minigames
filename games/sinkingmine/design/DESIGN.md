@@ -152,13 +152,14 @@ farthest from the ghosts already there. A ghost with the tide at its heels ignor
 third ghost shares a slab in about 4 to 17% of the steps (`GhostBunchingTest`). Extra slabs are not used: some crumble. Its death lasts 900 ms, then it is removed. The score is height only.
 
 A faded echo of Moth, derived from the idle sprite, never a threat. Grayscale idle sprite at 20%,
-12% within 24 dp of Moth, no outline, no collision, drawn behind Moth and platforms. At most 6 on
-screen; past that the farthest fade out over 300 ms. Death in the tide: coral tint at 50%, sinks
+12% within 24 dp of Moth, no outline, no collision, drawn behind Moth and platforms. At most 3 on
+screen, fades included; the others wait for a slot to free up, which takes 300 ms. Death in the tide: coral tint at 50%, sinks
 12 dp and flattens to 70% (0 to 400 ms), dissolves to 8% with 5 drip lines (400 to 900 ms). The
 HUD counter ticks down with a pulse and a soft "blip", no haptic.
 
-In code (`GhostVisibility`, `RenderGhosts.kt`): a ghost being caught always takes one of the six slots, so its
-death is seen; the rest are the nearest to the camera centre. Dying ghosts are drawn over the tide, or the slime
+In code (`GhostVisibility`, `RenderGhosts.kt`): three slots, and a ghost keeps its slot while it stays in view, so ghosts do not swap
+as others come nearer. Free slots go to a ghost being caught first, so its death is seen, then to the nearest to
+the camera centre. If all three are held and one starts dying, the farthest living one fades out to make room. Dying ghosts are drawn over the tide, or the slime
 would hide the whole death. Moth, platforms and the tide still draw over living ghosts.
 
 ## Motion and feedback
@@ -246,7 +247,7 @@ pass (piece B); work that still needs doing is named in the row.
 
 | Design | Code | Kind |
 |---|---|---|
-| Ghosts are atmosphere runners with a "ghosts left" counter | Done: 14 AI climbers, grayscale idle (jump pose while hopping) at 20%, 12% near Moth, at most 6 drawn with 300 ms fades, coral sinking death with drips | done |
+| Ghosts are atmosphere runners with a "ghosts left" counter | Done: 14 AI climbers, grayscale idle (jump pose while hopping) at 20%, 12% near Moth, at most 3 drawn with sticky slots and 300 ms fades, coral sinking death with drips | done |
 | Gems not in the design | Done: gems, gem score and the gem counter are gone | done |
 | Flip: 3 charges, HUD pips | Done: 3 charges, +1 per 100 m, free return, 0.67 s lockout; three diamond pips in the HUD | done |
 | Dash READY pill in the HUD, 1.2 s cooldown | Done: pill with icon, refilling bar and READY or seconds left | done |

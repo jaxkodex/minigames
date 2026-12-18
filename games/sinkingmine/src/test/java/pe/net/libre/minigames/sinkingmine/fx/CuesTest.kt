@@ -6,6 +6,7 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 import pe.net.libre.minigames.sinkingmine.logic.Ghost
 import pe.net.libre.minigames.sinkingmine.logic.SinkingMineWorld
+import kotlin.math.sin
 
 class CuesTest {
     private fun ghostsAt(vararg ys: Float): List<Ghost> {
@@ -20,46 +21,94 @@ class CuesTest {
         repeat(GhostVisibility.FADE_STEPS + 2) { vis.step(ghosts, centre, 700f) }
     }
 
+    private fun shownCount(vis: GhostVisibility, ghosts: List<Ghost>) = ghosts.count { vis.visibility(it.id) > 0f }
+
     @Test
-    fun atMostSixAreDrawnAndTheyAreTheNearestToTheCentre() {
+    fun atMostThreeAreDrawnAndTheyAreTheNearestToTheCentre() {
         // Eight on screen at distances 0, 10, ... 70 from the centre.
         val ghosts = ghostsAt(1000f, 1010f, 1020f, 1030f, 1040f, 1050f, 1060f, 1070f)
         val vis = GhostVisibility()
         settle(vis, ghosts, 1000f)
         val shown = ghosts.take(8).map { vis.visibility(it.id) }
-        assertEquals(6, shown.count { it > 0f })
-        assertTrue(shown.take(6).all { it == 1f })
-        assertEquals(0f, shown[6], 0f)
-        assertEquals(0f, shown[7], 0f)
+        assertEquals(3, shown.count { it > 0f })
+        assertTrue(shown.take(3).all { it == 1f })
+        assertTrue(shown.drop(3).all { it == 0f })
     }
 
     @Test
-    fun aGhostThatDropsOutFadesOverThreeHundredMilliseconds() {
-        val ghosts = ghostsAt(1000f, 1010f, 1020f, 1030f, 1040f, 1050f, 1060f)
+    fun neverMoreThanThreeAreVisibleEvenWhileTheNearestSetKeepsChanging() {
+        val ghosts = ghostsAt(*FloatArray(10) { 1000f + it * 30f })
+        val vis = GhostVisibility()
+        for (t in 0 until 600) {
+            // Each ghost sweeps up and down through the centre at its own pace.
+            ghosts.take(10).forEachIndexed { i, g -> g.y = 1000f + 250f * sin((t + i * 37) * 0.05f * (1f + i * 0.1f)) }
+            if (t == 200) ghosts[4].die()
+            vis.step(ghosts, 1000f, 700f)
+            assertTrue("step $t", shownCount(vis, ghosts) <= 3)
+        }
+    }
+
+    @Test
+    fun aShownGhostIsNotSwappedOutWhenAnotherComesNearer() {
+        val ghosts = ghostsAt(1000f, 1010f, 1020f, 1030f)
         val vis = GhostVisibility()
         settle(vis, ghosts, 1000f)
-        assertEquals(1f, vis.visibility(ghosts[5].id), 0f)
-        // A seventh ghost moves in nearer than the sixth.
-        ghosts[6].y = 1000f
-        ghosts[5].y = 1100f
+        assertEquals(1f, vis.visibility(ghosts[2].id), 0f)
+        assertEquals(0f, vis.visibility(ghosts[3].id), 0f)
+        // The fourth moves to the centre, nearer than the third.
+        ghosts[3].y = 1000f
+        repeat(60) {
+            vis.step(ghosts, 1000f, 700f)
+            assertEquals(1f, vis.visibility(ghosts[2].id), 0f)
+            assertEquals(0f, vis.visibility(ghosts[3].id), 0f)
+        }
+    }
+
+    @Test
+    fun aGhostThatLeavesTheBandFadesOverThreeHundredMillisecondsAndFreesItsSlot() {
+        val ghosts = ghostsAt(1000f, 1010f, 1020f, 1030f)
+        val vis = GhostVisibility()
+        settle(vis, ghosts, 1000f)
+        ghosts[2].y = 5000f
         vis.step(ghosts, 1000f, 700f)
-        val one = vis.visibility(ghosts[5].id)
+        val one = vis.visibility(ghosts[2].id)
         assertTrue(one < 1f && one > 0.9f)
-        repeat(8) { vis.step(ghosts, 1000f, 700f) }
-        assertTrue(vis.visibility(ghosts[5].id) in 0.3f..0.7f)
-        repeat(10) { vis.step(ghosts, 1000f, 700f) }
-        assertEquals(0f, vis.visibility(ghosts[5].id), 0f)
+        // The fourth waits for the slot, so at no point are more than three visible.
+        repeat(GhostVisibility.FADE_STEPS - 1) {
+            assertTrue(shownCount(vis, ghosts) <= 3)
+            vis.step(ghosts, 1000f, 700f)
+        }
+        assertEquals(0f, vis.visibility(ghosts[2].id), 0f)
+        vis.step(ghosts, 1000f, 700f)
+        assertTrue(vis.visibility(ghosts[3].id) > 0f)
+        assertTrue(shownCount(vis, ghosts) <= 3)
     }
 
     @Test
     fun aGhostBeingCaughtTakesASlotEvenWhenItIsFarthest() {
-        val ghosts = ghostsAt(1000f, 1010f, 1020f, 1030f, 1040f, 1050f, 1060f)
-        ghosts[6].die()
+        val ghosts = ghostsAt(1000f, 1010f, 1020f, 1030f, 1040f)
+        ghosts[4].die()
         val vis = GhostVisibility()
         settle(vis, ghosts, 1000f)
-        assertEquals(1f, vis.visibility(ghosts[6].id), 0f)
-        assertEquals(0f, vis.visibility(ghosts[5].id), 0f)
-        assertEquals(6, ghosts.take(7).count { vis.visibility(it.id) > 0f })
+        assertEquals(1f, vis.visibility(ghosts[4].id), 0f)
+        assertEquals(0f, vis.visibility(ghosts[2].id), 0f)
+        assertEquals(3, shownCount(vis, ghosts))
+    }
+
+    @Test
+    fun aGhostThatStartsDyingAfterTheSlotsAreFullBumpsTheFarthestLivingOne() {
+        val ghosts = ghostsAt(1000f, 1010f, 1020f, 1030f)
+        val vis = GhostVisibility()
+        settle(vis, ghosts, 1000f)
+        ghosts[3].die()
+        repeat(GhostVisibility.FADE_STEPS + 2) {
+            vis.step(ghosts, 1000f, 700f)
+            assertTrue(shownCount(vis, ghosts) <= 3)
+        }
+        assertTrue(vis.visibility(ghosts[3].id) > 0f)
+        assertEquals(0f, vis.visibility(ghosts[2].id), 0f)
+        assertEquals(1f, vis.visibility(ghosts[0].id), 0f)
+        assertEquals(1f, vis.visibility(ghosts[1].id), 0f)
     }
 
     @Test
