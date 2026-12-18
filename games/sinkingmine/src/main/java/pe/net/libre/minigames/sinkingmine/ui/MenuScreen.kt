@@ -69,7 +69,8 @@ internal fun MenuScreen(
     Box(modifier.fillMaxSize().background(p.world)) {
         Canvas(Modifier.fillMaxSize()) {
             drawShaftCover(sprites, p.world.copy(alpha = BACKDROP_DIM))
-            drawHazardStrip(sprites, size.height * HAZARD_TOP, p.world, alpha = 0.55f)
+            // Stripes behind the bottom buttons are busier than the slime, so they sit fainter.
+            drawHazardStrip(sprites, p, size.height * HAZARD_TOP, alpha = if (p.stripedHazard) 0.25f else 0.55f)
         }
         Column(Modifier.fillMaxSize().safeDrawingPadding(), horizontalAlignment = Alignment.CenterHorizontally) {
             Canvas(

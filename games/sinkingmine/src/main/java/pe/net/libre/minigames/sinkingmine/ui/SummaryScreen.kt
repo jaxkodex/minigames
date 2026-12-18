@@ -145,7 +145,7 @@ private fun SummaryScene(s: Sprites, modifier: Modifier = Modifier) {
     val bob by waves.animateFloat(
         -1f, 1f, infiniteRepeatable(tween(1800, easing = FastOutSlowInEasing), RepeatMode.Reverse), label = "bob",
     )
-    val ground = lerp(p.world, p.hazard, GROUND_TINT)
+    val ground = if (p.stripedHazard) p.world else lerp(p.world, p.hazard, GROUND_TINT)
     Canvas(modifier.background(ground)) {
         val top = size.height * TIDE_TOP
         val bgH = s.bg.height * size.width / s.bg.width
@@ -160,7 +160,11 @@ private fun SummaryScene(s: Sprites, modifier: Modifier = Modifier) {
         rotate(DEAD_TILT + bob * 4f, Offset(cx, cy)) {
             drawSprite(s.dead, cx - m / 2, cy - m / 2, m, m)
         }
-        drawSprite(s.hazard, 0f, hazardTop, size.width, hh)
+        if (p.stripedHazard) {
+            drawSceneStripes(p, hazardTop + hh * HAZARD_SURFACE_FROM, hazardTop + hh)
+        } else {
+            drawSprite(s.hazard, 0f, hazardTop, size.width, hh)
+        }
     }
 }
 

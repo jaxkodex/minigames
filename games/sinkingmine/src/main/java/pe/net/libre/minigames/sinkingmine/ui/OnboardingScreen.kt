@@ -168,7 +168,7 @@ private fun DrawScope.drawOnboardingScene(s: Sprites, p: MinePalette, step: Onbo
     val px = density
     for ((x, y) in Echoes) drawEcho(s.idle, x * kx, y * ky, ECHO_SIZE * kx)
     for ((left, walk, w) in Slabs) drawSlab(s, left * kx, walk * ky, w * kx)
-    drawHazardStrip(s, size.height - HAZARD_TOP_FROM_BOTTOM * px, p.world)
+    drawHazardStrip(s, p, size.height - HAZARD_TOP_FROM_BOTTOM * px)
     // A swing between -1 and 1, and a 0 to 1 ease for the one-shot moves.
     val swing = sin(phase * 2f * PI.toFloat())
     val moth = MOTH_SIZE * kx
